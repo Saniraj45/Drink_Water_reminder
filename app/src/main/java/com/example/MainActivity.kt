@@ -225,6 +225,7 @@ class MainActivity : ComponentActivity() {
                                 onUpdateVolumeUnit = viewModel::updateVolumeUnit,
                                 onUpdateThemeMode = viewModel::updateThemeMode,
                                 onUpdateVibrateOnReminder = viewModel::updateVibrateOnReminder,
+                                onUpdatePauseWhenGoalReached = viewModel::updatePauseWhenGoalReached,
                                 onUpdateCustomReminderMessage = viewModel::updateCustomReminderMessage,
                                 onToggleRingtonePreview = viewModel::toggleRingtonePreview,
                                 onPrepareRingtoneShare = viewModel::prepareRingtoneForShare,

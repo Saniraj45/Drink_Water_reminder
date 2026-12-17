@@ -85,6 +85,7 @@ fun SettingsScreen(
     onUpdateVolumeUnit: (VolumeUnit) -> Unit,
     onUpdateThemeMode: (AppThemeMode) -> Unit,
     onUpdateVibrateOnReminder: (Boolean) -> Unit,
+    onUpdatePauseWhenGoalReached: (Boolean) -> Unit,
     onUpdateCustomReminderMessage: (String) -> Unit,
     onToggleRingtonePreview: () -> Unit,
     onPrepareRingtoneShare: (onReady: (File) -> Unit) -> Unit,
@@ -447,6 +448,29 @@ fun SettingsScreen(
                             Switch(
                                 checked = uiState.settings.vibrateOnReminder,
                                 onCheckedChange = onUpdateVibrateOnReminder,
+                                enabled = uiState.settings.remindersEnabled,
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Pause After Goal Reached",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                Text(
+                                    text = "Stop reminders once today's target is met",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = uiState.settings.pauseWhenGoalReached,
+                                onCheckedChange = onUpdatePauseWhenGoalReached,
                                 enabled = uiState.settings.remindersEnabled,
                             )
                         }

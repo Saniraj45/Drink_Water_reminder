@@ -64,6 +64,7 @@ data class WaterSettings(
     val vibrateOnReminder: Boolean = true,
     val customReminderMessage: String = DEFAULT_REMINDER_MESSAGE,
     val lastCelebratedDate: String = "",
+    val pauseWhenGoalReached: Boolean = false,
 ) {
     val startTotalMinutes: Int
         get() = startHour * 60 + startMinute
@@ -104,6 +105,7 @@ class SettingsStore(private val context: Context) {
         val VIBRATE_ON_REMINDER = booleanPreferencesKey("vibrate_on_reminder")
         val CUSTOM_REMINDER_MESSAGE = stringPreferencesKey("custom_reminder_message")
         val LAST_CELEBRATED_DATE = stringPreferencesKey("last_celebrated_date")
+        val PAUSE_WHEN_GOAL_REACHED = booleanPreferencesKey("pause_when_goal_reached")
     }
 
     val settingsFlow: Flow<WaterSettings> = context.dataStore.data.map { prefs ->
@@ -126,6 +128,7 @@ class SettingsStore(private val context: Context) {
                 ?.takeIf { it.isNotBlank() }
                 ?: WaterSettings.DEFAULT_REMINDER_MESSAGE,
             lastCelebratedDate = prefs[Keys.LAST_CELEBRATED_DATE] ?: "",
+            pauseWhenGoalReached = prefs[Keys.PAUSE_WHEN_GOAL_REACHED] ?: false,
         )
     }
 
@@ -193,5 +196,9 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setLastCelebratedDate(dateKey: String) {
         context.dataStore.edit { it[Keys.LAST_CELEBRATED_DATE] = dateKey }
+    }
+
+    suspend fun setPauseWhenGoalReached(pause: Boolean) {
+        context.dataStore.edit { it[Keys.PAUSE_WHEN_GOAL_REACHED] = pause }
     }
 }

@@ -264,6 +264,12 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updatePauseWhenGoalReached(pause: Boolean) {
+        viewModelScope.launch {
+            repository.updatePauseWhenGoalReached(pause)
+        }
+    }
+
     fun updateCustomReminderMessage(message: String) {
         viewModelScope.launch {
             repository.updateCustomReminderMessage(message)

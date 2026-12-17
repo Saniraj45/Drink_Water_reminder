@@ -130,4 +130,8 @@ class WaterRepository(
     suspend fun markCelebratedDate(date: LocalDate) {
         settingsStore.setLastCelebratedDate(date.toString())
     }
+
+    suspend fun updatePauseWhenGoalReached(pause: Boolean) {
+        settingsStore.setPauseWhenGoalReached(pause)
+    }
 }

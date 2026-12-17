@@ -162,4 +162,20 @@ class ReminderSchedulerTest {
         assertEquals("2,500 ml", formatVolume(2500, VolumeUnit.MILLILITERS))
         assertEquals("2.5 L", formatVolume(2500, VolumeUnit.LITERS))
     }
+
+    @Test
+    fun `shouldFireReminder respects pauseWhenGoalReached setting`() {
+        val now = ZonedDateTime.of(2026, 12, 17, 12, 0, 0, 0, zone)
+        val pausedSettings = WaterSettings(
+            dailyGoalMl = 5000,
+            startHour = 7,
+            endHour = 22,
+            pauseWhenGoalReached = true,
+        )
+        val unpausedSettings = pausedSettings.copy(pauseWhenGoalReached = false)
+
+        assertTrue(ReminderScheduler.shouldFireReminder(now, pausedSettings, todayMl = 4500))
+        assertTrue(!ReminderScheduler.shouldFireReminder(now, pausedSettings, todayMl = 5000))
+        assertTrue(ReminderScheduler.shouldFireReminder(now, unpausedSettings, todayMl = 5500))
+    }
 }
