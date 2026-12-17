@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.example.data.VolumeUnit
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
@@ -73,3 +74,18 @@ fun formatHistoryDate(date: LocalDate, today: LocalDate = LocalDate.now()): Stri
 }
 
 fun formatMl(ml: Int): String = String.format(Locale.getDefault(), "%,d ml", ml)
+
+fun formatLitersShort(ml: Int): String {
+    val liters = ml / 1000.0
+    val formatted = String.format(Locale.US, "%.2f", liters)
+        .trimEnd('0')
+        .trimEnd('.')
+    return "$formatted L"
+}
+
+fun formatVolume(ml: Int, unit: VolumeUnit): String {
+    return when (unit) {
+        VolumeUnit.MILLILITERS -> formatMl(ml)
+        VolumeUnit.LITERS -> formatLitersShort(ml)
+    }
+}

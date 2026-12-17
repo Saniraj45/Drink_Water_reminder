@@ -141,6 +141,17 @@ object ReminderScheduler {
         }
     }
 
+    fun shouldFireReminder(
+        now: ZonedDateTime,
+        settings: WaterSettings,
+        todayMl: Int,
+    ): Boolean {
+        if (!settings.remindersEnabled) return false
+        if (!isWithinReminderWindow(now, settings)) return false
+        if (settings.pauseWhenGoalReached && todayMl >= settings.dailyGoalMl) return false
+        return true
+    }
+
     private fun reminderPendingIntent(context: Context): PendingIntent {
         val intent = Intent(context, WaterAlarmReceiver::class.java).apply {
             action = WaterAlarmReceiver.ACTION_REMINDER

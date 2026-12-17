@@ -6,12 +6,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Stop
@@ -38,8 +37,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -65,8 +62,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.AppThemeMode
 import com.example.data.RingtoneMode
-import com.example.reminder.RingtonePlayer
+import com.example.data.VolumeUnit
+import com.example.data.WaterSettings
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -74,6 +73,7 @@ import java.io.File
 @Composable
 fun SettingsScreen(
     uiState: WaterUiState,
+    snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onUpdateGoal: (Int) -> Unit,
     onToggleReminders: (Boolean) -> Unit,
@@ -81,17 +81,25 @@ fun SettingsScreen(
     onUpdateStartTime: (Int, Int) -> Unit,
     onUpdateEndTime: (Int, Int) -> Unit,
     onUpdateRingtoneMode: (RingtoneMode) -> Unit,
+    onUpdateQuickAddSizes: (Int, Int) -> Unit,
+    onUpdateVolumeUnit: (VolumeUnit) -> Unit,
+    onUpdateThemeMode: (AppThemeMode) -> Unit,
+    onUpdateVibrateOnReminder: (Boolean) -> Unit,
+    onUpdateCustomReminderMessage: (String) -> Unit,
     onToggleRingtonePreview: () -> Unit,
     onPrepareRingtoneShare: (onReady: (File) -> Unit) -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onSendTestNotification: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     var goalInput by remember(uiState.dailyGoalMl) {
         mutableStateOf(uiState.dailyGoalMl.toString())
+    }
+    var customMsgInput by remember(uiState.settings.customReminderMessage) {
+        mutableStateOf(uiState.settings.customReminderMessage)
     }
     var pickingStartTime by remember { mutableStateOf(false) }
     var pickingEndTime by remember { mutableStateOf(false) }
@@ -100,37 +108,31 @@ fun SettingsScreen(
     val goalIsValid = parsedGoal != null && parsedGoal in 500..15000
 
     val intervalOptions = remember {
-        if (BuildConfig.DEBUG) listOf(1, 30, 45, 60, 90) else listOf(30, 45, 60, 90)
+        if (BuildConfig.DEBUG) listOf(1, 15, 30, 45, 60, 90) else listOf(15, 30, 45, 60, 90)
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.settings_title)) },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("back_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.nav_back),
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
-        },
-    ) { innerPadding ->
+    Column(modifier = modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text(stringResource(R.string.settings_title)) },
+            navigationIcon = {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.testTag("back_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.nav_back),
+                    )
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background,
+            ),
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -218,7 +220,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // Reminder Ringtone Card
+                // Reminder Sound & Notification Style Card
                 Card(
                     shape = RoundedCornerShape(22.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -236,23 +238,8 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Reminder Ringtone",
+                                text = "Reminder Sound & Style",
                                 style = MaterialTheme.typography.titleLarge,
-                            )
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = "\"${RingtonePlayer.REMINDER_DISPLAY_SENTENCE}\"",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontStyle = FontStyle.Italic,
-                                ),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(12.dp),
                             )
                         }
 
@@ -266,11 +253,77 @@ fun SettingsScreen(
                                     onClick = {
                                         onUpdateRingtoneMode(mode)
                                         scope.launch {
-                                            snackbarHostState.showSnackbar("Ringtone: ${mode.label}")
+                                            snackbarHostState.showSnackbar("Mode: ${mode.label}")
                                         }
                                     },
                                     label = { Text(mode.label) },
+                                    modifier = Modifier.testTag("ringtone_mode_${mode.name.lowercase()}"),
                                 )
+                            }
+                        }
+
+                        Text(
+                            text = when (uiState.settings.ringtoneMode) {
+                                RingtoneMode.VOICE_AND_CHIME ->
+                                    "Plays the water-drop chime plus spoken voice reminder."
+                                RingtoneMode.CHIME_ONLY ->
+                                    "Plays a short, refreshing water-droplet chime."
+                                RingtoneMode.NOTIFICATION_ONLY ->
+                                    "Standard app notification (like WhatsApp) using your phone's default notification sound."
+                                RingtoneMode.SILENT_NOTIFICATION ->
+                                    "Shows a silent notification banner with no sound."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "\"${uiState.settings.customReminderMessage}\"",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontStyle = FontStyle.Italic,
+                                ),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = customMsgInput,
+                            onValueChange = { if (it.length <= 140) customMsgInput = it },
+                            label = { Text("Custom reminder message") },
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilledTonalButton(
+                                onClick = {
+                                    onUpdateCustomReminderMessage(customMsgInput)
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Reminder message updated")
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).height(48.dp),
+                                shape = RoundedCornerShape(14.dp),
+                            ) {
+                                Text("Save Message")
+                            }
+                            TextButton(
+                                onClick = {
+                                    customMsgInput = WaterSettings.DEFAULT_REMINDER_MESSAGE
+                                    onUpdateCustomReminderMessage(WaterSettings.DEFAULT_REMINDER_MESSAGE)
+                                },
+                                modifier = Modifier.height(48.dp),
+                            ) {
+                                Text("Reset")
                             }
                         }
 
@@ -321,7 +374,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // Reminders Card
+                // Reminders Schedule Card
                 Card(
                     shape = RoundedCornerShape(22.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -377,8 +430,25 @@ fun SettingsScreen(
                                         }
                                     },
                                     label = { Text(label) },
+                                    modifier = Modifier.testTag("interval_chip_$mins"),
                                 )
                             }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Vibrate on Reminder",
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Switch(
+                                checked = uiState.settings.vibrateOnReminder,
+                                onCheckedChange = onUpdateVibrateOnReminder,
+                                enabled = uiState.settings.remindersEnabled,
+                            )
                         }
 
                         Text(
@@ -438,6 +508,103 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.labelLarge,
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // Personalize & Customizations Card
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.Palette,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Customizations",
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                        }
+
+                        Text(
+                            text = "Glass Button Size",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf(200, 250, 300, 350).forEach { ml ->
+                                FilterChip(
+                                    selected = uiState.settings.quickAddPrimaryMl == ml,
+                                    onClick = {
+                                        onUpdateQuickAddSizes(ml, uiState.settings.quickAddSecondaryMl)
+                                    },
+                                    label = { Text("$ml ml") },
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "Bottle Button Size",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf(500, 750, 1000).forEach { ml ->
+                                FilterChip(
+                                    selected = uiState.settings.quickAddSecondaryMl == ml,
+                                    onClick = {
+                                        onUpdateQuickAddSizes(uiState.settings.quickAddPrimaryMl, ml)
+                                    },
+                                    label = { Text("$ml ml") },
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                        Text(
+                            text = "Display Unit",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            VolumeUnit.entries.forEach { unit ->
+                                FilterChip(
+                                    selected = uiState.settings.volumeUnit == unit,
+                                    onClick = { onUpdateVolumeUnit(unit) },
+                                    label = { Text(unit.label) },
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "App Theme",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AppThemeMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = uiState.settings.themeMode == mode,
+                                    onClick = { onUpdateThemeMode(mode) },
+                                    label = { Text(mode.label) },
+                                )
                             }
                         }
                     }

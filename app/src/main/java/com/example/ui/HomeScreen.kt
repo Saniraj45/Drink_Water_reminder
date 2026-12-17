@@ -13,12 +13,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -32,6 +30,7 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BatteryAlert
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.LocalDrink
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Schedule
@@ -42,7 +41,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -52,8 +50,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -81,6 +77,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.DaySummary
+import com.example.data.VolumeUnit
 import com.example.ui.theme.AquaCyan
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.SkyBlue
@@ -88,131 +85,139 @@ import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.SuccessTeal
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     uiState: WaterUiState,
+    snackbarHostState: SnackbarHostState,
     onAddWater: (Int) -> Unit,
     onUndoLast: (onUndone: (Int) -> Unit) -> Unit,
+    onOpenCalendar: () -> Unit,
     onOpenSettings: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onDismissBatteryPrompt: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showCustomDialog by remember { mutableStateOf(false) }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets.safeDrawing,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                            MaterialTheme.colorScheme.background,
-                            MaterialTheme.colorScheme.background,
-                        )
+    val primaryCupMl = uiState.settings.quickAddPrimaryMl
+    val secondaryCupMl = uiState.settings.quickAddSecondaryMl
+    val unit = uiState.settings.volumeUnit
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.background,
                     )
                 )
-                .padding(innerPadding),
+            ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.widthIn(max = 600.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Column(
-                    modifier = Modifier.widthIn(max = 600.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    HomeTopBar(onOpenSettings = onOpenSettings)
+                HomeTopBar(
+                    onOpenCalendar = onOpenCalendar,
+                    onOpenSettings = onOpenSettings,
+                )
 
-                    if (!uiState.hasNotificationPermission) {
-                        PermissionBanner(
-                            icon = Icons.Outlined.NotificationsOff,
-                            title = "Notifications are off",
-                            description = "Allow notifications so HydroDrop can remind you to drink water.",
-                            actionLabel = "Allow",
-                            onAction = onRequestNotificationPermission,
-                        )
-                    } else if (!uiState.canScheduleExactAlarms && uiState.settings.remindersEnabled) {
-                        PermissionBanner(
-                            icon = Icons.Outlined.Schedule,
-                            title = "Exact alarms recommended",
-                            description = "Enable exact alarms so reminders arrive right on schedule.",
-                            actionLabel = "Enable",
-                            onAction = { openExactAlarmSettings(context) },
-                        )
-                    }
-
-                    ProgressRingCard(
-                        todayMl = uiState.todayMl,
-                        goalMl = uiState.dailyGoalMl,
-                        remainingMl = uiState.remainingMl,
-                        percentage = uiState.percentage,
-                        progressFraction = uiState.progressFraction,
+                if (!uiState.hasNotificationPermission) {
+                    PermissionBanner(
+                        icon = Icons.Outlined.NotificationsOff,
+                        title = "Notifications are off",
+                        description = "Allow notifications so HydroDrop can remind you to drink water.",
+                        actionLabel = "Allow",
+                        onAction = onRequestNotificationPermission,
                     )
-
-                    QuickAddRow(
-                        onAdd250 = {
-                            onAddWater(250)
-                            scope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar("Added +250 ml")
-                            }
-                        },
-                        onAdd500 = {
-                            onAddWater(500)
-                            scope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar("Added +500 ml")
-                            }
-                        },
-                        onOpenCustom = { showCustomDialog = true },
+                } else if (!uiState.canScheduleExactAlarms && uiState.settings.remindersEnabled) {
+                    PermissionBanner(
+                        icon = Icons.Outlined.Schedule,
+                        title = "Exact alarms recommended",
+                        description = "Enable exact alarms so reminders arrive right on schedule.",
+                        actionLabel = "Enable",
+                        onAction = { openExactAlarmSettings(context) },
                     )
+                }
 
-                    AnimatedVisibility(visible = uiState.lastEntryToday != null) {
-                        val lastAmount = uiState.lastEntryToday?.amountMl ?: 0
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    onUndoLast { removedMl ->
-                                        scope.launch {
-                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                            snackbarHostState.showSnackbar("Removed +$removedMl ml")
-                                        }
+                ProgressRingCard(
+                    todayMl = uiState.todayMl,
+                    goalMl = uiState.dailyGoalMl,
+                    remainingMl = uiState.remainingMl,
+                    percentage = uiState.percentage,
+                    progressFraction = uiState.progressFraction,
+                    unit = unit,
+                )
+
+                QuickAddRow(
+                    primaryCupMl = primaryCupMl,
+                    secondaryCupMl = secondaryCupMl,
+                    onAddPrimary = {
+                        onAddWater(primaryCupMl)
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar("Added +$primaryCupMl ml")
+                        }
+                    },
+                    onAddSecondary = {
+                        onAddWater(secondaryCupMl)
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            snackbarHostState.showSnackbar("Added +$secondaryCupMl ml")
+                        }
+                    },
+                    onOpenCustom = { showCustomDialog = true },
+                )
+
+                AnimatedVisibility(visible = uiState.lastEntryToday != null) {
+                    val lastAmount = uiState.lastEntryToday?.amountMl ?: 0
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                onUndoLast { removedMl ->
+                                    scope.launch {
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        snackbarHostState.showSnackbar("Removed +$removedMl ml")
                                     }
-                                },
-                                modifier = Modifier.testTag("undo_button"),
-                                shape = RoundedCornerShape(24.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Outlined.Undo,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Undo last (+$lastAmount ml)")
-                            }
+                                }
+                            },
+                            modifier = Modifier.testTag("undo_button"),
+                            shape = RoundedCornerShape(24.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.Undo,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Undo last (+$lastAmount ml)")
                         }
                     }
-
-                    SevenDayHistoryCard(history = uiState.history)
-
-                    Spacer(modifier = Modifier.height(12.dp))
                 }
+
+                SevenDayHistoryCard(
+                    history = uiState.history,
+                    unit = unit,
+                    onOpenCalendar = onOpenCalendar,
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }
@@ -246,7 +251,7 @@ fun HomeScreen(
             },
             text = {
                 Text(
-                    "Battery optimization can stop hourly water reminders when your screen is off—" +
+                    "Battery optimization can stop water reminders when your screen is off—" +
                         "especially on Xiaomi, Realme, Vivo, and Oppo phones. Please set HydroDrop " +
                         "to \"No restrictions\" or \"Unrestricted\" in Battery settings.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -272,7 +277,10 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeTopBar(onOpenSettings: () -> Unit) {
+private fun HomeTopBar(
+    onOpenCalendar: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -308,16 +316,29 @@ private fun HomeTopBar(onOpenSettings: () -> Unit) {
             }
         }
 
-        IconButton(
-            onClick = onOpenSettings,
-            modifier = Modifier.testTag("settings_button"),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Settings,
-                contentDescription = stringResource(R.string.nav_settings),
-                tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.size(24.dp),
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onOpenCalendar,
+                modifier = Modifier.testTag("calendar_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CalendarMonth,
+                    contentDescription = "Calendar",
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            IconButton(
+                onClick = onOpenSettings,
+                modifier = Modifier.testTag("settings_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = stringResource(R.string.nav_settings),
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
     }
 }
@@ -375,6 +396,7 @@ private fun ProgressRingCard(
     remainingMl: Int,
     percentage: Int,
     progressFraction: Float,
+    unit: VolumeUnit,
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = progressFraction,
@@ -460,13 +482,13 @@ private fun ProgressRingCard(
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = formatMl(todayMl),
+                        text = formatVolume(todayMl, unit),
                         style = MaterialTheme.typography.displayMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.testTag("today_total_text"),
                     )
                     Text(
-                        text = "of ${formatMl(goalMl)}",
+                        text = "of ${formatVolume(goalMl, unit)}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -492,9 +514,9 @@ private fun ProgressRingCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (goalReached) {
-                            "Daily goal reached! Great job"
+                            "\uD83C\uDF89 Daily target completed!"
                         } else {
-                            "${formatMl(remainingMl)} left today"
+                            "${formatVolume(remainingMl, unit)} left today"
                         },
                         style = MaterialTheme.typography.labelLarge,
                         color = if (goalReached) SuccessTeal else MaterialTheme.colorScheme.onSurface,
@@ -507,8 +529,10 @@ private fun ProgressRingCard(
 
 @Composable
 private fun QuickAddRow(
-    onAdd250: () -> Unit,
-    onAdd500: () -> Unit,
+    primaryCupMl: Int,
+    secondaryCupMl: Int,
+    onAddPrimary: () -> Unit,
+    onAddSecondary: () -> Unit,
     onOpenCustom: () -> Unit,
 ) {
     Row(
@@ -516,7 +540,7 @@ private fun QuickAddRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Button(
-            onClick = onAdd250,
+            onClick = onAddPrimary,
             modifier = Modifier
                 .weight(1f)
                 .height(64.dp)
@@ -537,7 +561,7 @@ private fun QuickAddRow(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "+250 ml",
+                        text = "+$primaryCupMl ml",
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
@@ -550,7 +574,7 @@ private fun QuickAddRow(
         }
 
         FilledTonalButton(
-            onClick = onAdd500,
+            onClick = onAddSecondary,
             modifier = Modifier
                 .weight(1f)
                 .height(64.dp)
@@ -567,7 +591,7 @@ private fun QuickAddRow(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "+500 ml",
+                        text = "+$secondaryCupMl ml",
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
@@ -604,7 +628,11 @@ private fun QuickAddRow(
 }
 
 @Composable
-private fun SevenDayHistoryCard(history: List<DaySummary>) {
+private fun SevenDayHistoryCard(
+    history: List<DaySummary>,
+    unit: VolumeUnit,
+    onOpenCalendar: () -> Unit,
+) {
     val goalsMetCount = history.count { it.reachedGoal }
 
     Card(
@@ -621,25 +649,31 @@ private fun SevenDayHistoryCard(history: List<DaySummary>) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Last 7 Days",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "$goalsMetCount / ${history.size} met",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        text = "Last 7 Days",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Text(
+                            text = "$goalsMetCount/${history.size}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                TextButton(onClick = onOpenCalendar) {
+                    Text("Calendar")
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             if (history.isEmpty()) {
                 Text(
@@ -650,7 +684,7 @@ private fun SevenDayHistoryCard(history: List<DaySummary>) {
                 )
             } else {
                 history.forEachIndexed { index, day ->
-                    HistoryDayRow(day = day)
+                    HistoryDayRow(day = day, unit = unit)
                     if (index < history.lastIndex) {
                         HorizontalDivider(
                             modifier = Modifier.padding(vertical = 10.dp),
@@ -664,7 +698,7 @@ private fun SevenDayHistoryCard(history: List<DaySummary>) {
 }
 
 @Composable
-private fun HistoryDayRow(day: DaySummary) {
+private fun HistoryDayRow(day: DaySummary, unit: VolumeUnit) {
     val progress = if (day.goalMl <= 0) 0f else (day.totalMl.toFloat() / day.goalMl.toFloat()).coerceIn(0f, 1f)
 
     Row(
@@ -693,7 +727,7 @@ private fun HistoryDayRow(day: DaySummary) {
         Spacer(modifier = Modifier.width(12.dp))
 
         Text(
-            text = formatMl(day.totalMl),
+            text = formatVolume(day.totalMl, unit),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.End,
@@ -742,7 +776,7 @@ private fun CustomAmountDialog(
                         FilterChip(
                             selected = parsedAmount == preset,
                             onClick = { inputText = preset.toString() },
-                            label = { Text("${preset}") },
+                            label = { Text("$preset") },
                             modifier = Modifier.weight(1f),
                         )
                     }

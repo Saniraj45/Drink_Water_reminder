@@ -35,6 +35,8 @@ class WaterAlarmReceiver : BroadcastReceiver() {
                                 todayMl = todayMl,
                                 goalMl = settings.dailyGoalMl,
                                 ringtoneMode = settings.ringtoneMode,
+                                customMessage = settings.customReminderMessage,
+                                vibrate = settings.vibrateOnReminder,
                             )
                             RingtonePlayer.playForReminder(appContext, settings.ringtoneMode)
                         }

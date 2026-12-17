@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.widget.WaterWidget
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 
 class WaterRepository(
@@ -18,6 +19,16 @@ class WaterRepository(
 
     fun observeTodayLatestEntry(today: LocalDate = LocalDate.now()): Flow<WaterEntry?> =
         dao.observeLatestEntryForDate(today.toString())
+
+    fun observeEntriesForDate(date: LocalDate): Flow<List<WaterEntry>> =
+        dao.observeEntriesForDate(date.toString())
+
+    fun observeAllDailyTotals(): Flow<Map<LocalDate, Int>> =
+        dao.observeAllDailyTotals().map { rows ->
+            rows.mapNotNull { row ->
+                runCatching { LocalDate.parse(row.dateKey) to row.totalMl }.getOrNull()
+            }.toMap()
+        }
 
     fun observeLastSevenDays(today: LocalDate = LocalDate.now()): Flow<List<DaySummary>> {
         val startDate = today.minusDays(6)
@@ -42,15 +53,20 @@ class WaterRepository(
 
     suspend fun getSettings(): WaterSettings = settingsStore.getSettings()
 
-    suspend fun logWater(amountMl: Int, today: LocalDate = LocalDate.now()) {
+    suspend fun logWater(amountMl: Int, date: LocalDate = LocalDate.now()) {
         if (amountMl <= 0) return
         dao.insert(
             WaterEntry(
                 amountMl = amountMl,
-                dateKey = today.toString(),
+                dateKey = date.toString(),
                 timestampMillis = System.currentTimeMillis(),
             )
         )
+        WaterWidget.refreshAll(context)
+    }
+
+    suspend fun deleteEntry(entryId: Long) {
+        dao.deleteById(entryId)
         WaterWidget.refreshAll(context)
     }
 
@@ -89,5 +105,29 @@ class WaterRepository(
 
     suspend fun updateRingtoneMode(mode: RingtoneMode) {
         settingsStore.setRingtoneMode(mode)
+    }
+
+    suspend fun updateQuickAddSizes(primaryMl: Int, secondaryMl: Int) {
+        settingsStore.setQuickAddSizes(primaryMl, secondaryMl)
+    }
+
+    suspend fun updateVolumeUnit(unit: VolumeUnit) {
+        settingsStore.setVolumeUnit(unit)
+    }
+
+    suspend fun updateThemeMode(mode: AppThemeMode) {
+        settingsStore.setThemeMode(mode)
+    }
+
+    suspend fun updateVibrateOnReminder(vibrate: Boolean) {
+        settingsStore.setVibrateOnReminder(vibrate)
+    }
+
+    suspend fun updateCustomReminderMessage(message: String) {
+        settingsStore.setCustomReminderMessage(message)
+    }
+
+    suspend fun markCelebratedDate(date: LocalDate) {
+        settingsStore.setLastCelebratedDate(date.toString())
     }
 }

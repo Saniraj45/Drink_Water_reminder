@@ -4,8 +4,10 @@ import android.app.Application
 import android.os.PowerManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AppThemeMode
 import com.example.data.DaySummary
 import com.example.data.RingtoneMode
+import com.example.data.VolumeUnit
 import com.example.data.WaterEntry
 import com.example.data.WaterRepository
 import com.example.data.WaterSettings
@@ -28,11 +30,13 @@ data class WaterUiState(
     val dailyGoalMl: Int = WaterSettings.DEFAULT_GOAL_ML,
     val lastEntryToday: WaterEntry? = null,
     val history: List<DaySummary> = emptyList(),
+    val allDailyTotals: Map<LocalDate, Int> = emptyMap(),
     val settings: WaterSettings = WaterSettings(),
     val hasNotificationPermission: Boolean = true,
     val canScheduleExactAlarms: Boolean = true,
     val isIgnoringBatteryOptimizations: Boolean = true,
     val isPreviewingRingtone: Boolean = false,
+    val showCelebrationPopup: Boolean = false,
 ) {
     val remainingMl: Int
         get() = (dailyGoalMl - todayMl).coerceAtLeast(0)
@@ -53,38 +57,58 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
     private val repository = WaterRepository(appContext)
     private val todayFlow = MutableStateFlow(LocalDate.now())
+    private val selectedCalendarDateFlow = MutableStateFlow(LocalDate.now())
     private val systemStatusTrigger = MutableStateFlow(0)
     private val isPreviewingFlow = MutableStateFlow(false)
+    private val showCelebrationFlow = MutableStateFlow(false)
 
     private val todayTotalFlow = todayFlow.flatMapLatest { repository.observeTodayTotal(it) }
     private val todayLatestEntryFlow = todayFlow.flatMapLatest { repository.observeTodayLatestEntry(it) }
     private val historyFlow = todayFlow.flatMapLatest { repository.observeLastSevenDays(it) }
+    private val allDailyTotalsFlow = repository.observeAllDailyTotals()
+
+    val selectedCalendarDate: StateFlow<LocalDate> = selectedCalendarDateFlow
+
+    val selectedDateEntries: StateFlow<List<WaterEntry>> = selectedCalendarDateFlow
+        .flatMapLatest { date -> repository.observeEntriesForDate(date) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList(),
+        )
 
     val uiState: StateFlow<WaterUiState> = combine(
         todayTotalFlow,
         todayLatestEntryFlow,
         historyFlow,
+        allDailyTotalsFlow,
         repository.settingsFlow,
         systemStatusTrigger,
         isPreviewingFlow,
+        showCelebrationFlow,
     ) { values ->
         val todayMl = values[0] as Int
         val lastEntry = values[1] as WaterEntry?
         @Suppress("UNCHECKED_CAST")
         val history = values[2] as List<DaySummary>
-        val settings = values[3] as WaterSettings
-        val isPreviewing = values[5] as Boolean
+        @Suppress("UNCHECKED_CAST")
+        val allTotals = values[3] as Map<LocalDate, Int>
+        val settings = values[4] as WaterSettings
+        val isPreviewing = values[6] as Boolean
+        val showCelebration = values[7] as Boolean
 
         WaterUiState(
             todayMl = todayMl,
             dailyGoalMl = settings.dailyGoalMl,
             lastEntryToday = lastEntry,
             history = history,
+            allDailyTotals = allTotals,
             settings = settings,
             hasNotificationPermission = NotificationHelper.hasNotificationPermission(appContext),
             canScheduleExactAlarms = ReminderScheduler.canScheduleExactAlarms(appContext),
             isIgnoringBatteryOptimizations = checkIgnoringBatteryOptimizations(),
             isPreviewingRingtone = isPreviewing,
+            showCelebrationPopup = showCelebration,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -97,7 +121,11 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
             val settings = repository.getSettings()
             ReminderScheduler.scheduleNextReminder(appContext, settings)
             ReminderScheduler.scheduleMidnightReset(appContext)
-            RingtonePlayer.ensureRingtoneAssets(appContext, includeVoice = true)
+            RingtonePlayer.ensureRingtoneAssets(
+                context = appContext,
+                includeVoice = settings.ringtoneMode == RingtoneMode.VOICE_AND_CHIME,
+                spokenText = settings.customReminderMessage,
+            )
         }
     }
 
@@ -111,10 +139,39 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun addWater(amountMl: Int) {
+    fun addWater(amountMl: Int, date: LocalDate = LocalDate.now()) {
         if (amountMl <= 0) return
         viewModelScope.launch {
-            repository.logWater(amountMl, LocalDate.now())
+            val today = LocalDate.now()
+            val previousTodayTotal = repository.getTodayTotal(today)
+            val settings = repository.getSettings()
+
+            repository.logWater(amountMl, date)
+
+            if (date == today) {
+                val newTotal = previousTodayTotal + amountMl
+                if (previousTodayTotal < settings.dailyGoalMl &&
+                    newTotal >= settings.dailyGoalMl &&
+                    settings.dailyGoalMl > 0
+                ) {
+                    repository.markCelebratedDate(today)
+                    showCelebrationFlow.value = true
+                }
+            }
+        }
+    }
+
+    fun dismissCelebrationPopup() {
+        showCelebrationFlow.value = false
+    }
+
+    fun selectCalendarDate(date: LocalDate) {
+        selectedCalendarDateFlow.value = date
+    }
+
+    fun deleteEntryById(entryId: Long) {
+        viewModelScope.launch {
+            repository.deleteEntry(entryId)
         }
     }
 
@@ -173,7 +230,51 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.updateRingtoneMode(mode)
             if (mode == RingtoneMode.VOICE_AND_CHIME) {
-                RingtonePlayer.ensureRingtoneAssets(appContext, includeVoice = true)
+                val msg = repository.getSettings().customReminderMessage
+                RingtonePlayer.ensureRingtoneAssets(
+                    context = appContext,
+                    includeVoice = true,
+                    spokenText = msg,
+                )
+            }
+        }
+    }
+
+    fun updateQuickAddSizes(primaryMl: Int, secondaryMl: Int) {
+        viewModelScope.launch {
+            repository.updateQuickAddSizes(primaryMl, secondaryMl)
+        }
+    }
+
+    fun updateVolumeUnit(unit: VolumeUnit) {
+        viewModelScope.launch {
+            repository.updateVolumeUnit(unit)
+        }
+    }
+
+    fun updateThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch {
+            repository.updateThemeMode(mode)
+        }
+    }
+
+    fun updateVibrateOnReminder(vibrate: Boolean) {
+        viewModelScope.launch {
+            repository.updateVibrateOnReminder(vibrate)
+        }
+    }
+
+    fun updateCustomReminderMessage(message: String) {
+        viewModelScope.launch {
+            repository.updateCustomReminderMessage(message)
+            val updated = repository.getSettings()
+            if (updated.ringtoneMode == RingtoneMode.VOICE_AND_CHIME) {
+                RingtonePlayer.ensureRingtoneAssets(
+                    context = appContext,
+                    includeVoice = true,
+                    spokenText = updated.customReminderMessage,
+                    forceRebuild = true,
+                )
             }
         }
     }
@@ -187,13 +288,17 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             isPreviewingFlow.value = true
             try {
-                val mode = uiState.value.settings.ringtoneMode
-                val previewMode = if (mode == RingtoneMode.SYSTEM_DEFAULT) {
-                    RingtoneMode.VOICE_AND_CHIME
-                } else {
-                    mode
+                val settings = uiState.value.settings
+                val previewMode = when (settings.ringtoneMode) {
+                    RingtoneMode.NOTIFICATION_ONLY, RingtoneMode.SILENT_NOTIFICATION ->
+                        RingtoneMode.VOICE_AND_CHIME
+                    else -> settings.ringtoneMode
                 }
-                RingtonePlayer.previewRingtone(appContext, previewMode)
+                RingtonePlayer.previewRingtone(
+                    context = appContext,
+                    mode = previewMode,
+                    spokenText = settings.customReminderMessage,
+                )
             } finally {
                 isPreviewingFlow.value = false
             }
@@ -202,8 +307,13 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
 
     fun prepareRingtoneForShare(onReady: (File) -> Unit) {
         viewModelScope.launch {
-            val includeVoice = uiState.value.settings.ringtoneMode != RingtoneMode.CHIME_ONLY
-            val file = RingtonePlayer.ensureRingtoneAssets(appContext, includeVoice = includeVoice)
+            val settings = uiState.value.settings
+            val includeVoice = settings.ringtoneMode != RingtoneMode.CHIME_ONLY
+            val file = RingtonePlayer.ensureRingtoneAssets(
+                context = appContext,
+                includeVoice = includeVoice,
+                spokenText = settings.customReminderMessage,
+            )
             onReady(file)
         }
     }
@@ -221,8 +331,12 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
             todayMl = state.todayMl,
             goalMl = state.dailyGoalMl,
             ringtoneMode = state.settings.ringtoneMode,
+            customMessage = state.settings.customReminderMessage,
+            vibrate = state.settings.vibrateOnReminder,
         )
-        if (state.settings.ringtoneMode != RingtoneMode.SYSTEM_DEFAULT) {
+        if (state.settings.ringtoneMode == RingtoneMode.VOICE_AND_CHIME ||
+            state.settings.ringtoneMode == RingtoneMode.CHIME_ONLY
+        ) {
             viewModelScope.launch {
                 RingtonePlayer.playForReminder(appContext, state.settings.ringtoneMode)
             }

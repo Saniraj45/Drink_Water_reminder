@@ -55,6 +55,8 @@ object RingtonePlayer {
     suspend fun ensureRingtoneAssets(
         context: Context,
         includeVoice: Boolean = true,
+        spokenText: String = REMINDER_SPOKEN_SENTENCE,
+        forceRebuild: Boolean = false,
     ): File = withContext(Dispatchers.IO) {
         synthesisMutex.withLock {
             val appContext = context.applicationContext
@@ -68,12 +70,13 @@ object RingtonePlayer {
             }
 
             val combinedFile = getCombinedRingtoneFile(appContext)
-            if (combinedFile.exists() && combinedFile.length() > 1000) {
+            if (!forceRebuild && combinedFile.exists() && combinedFile.length() > 1000) {
                 return@withLock combinedFile
             }
 
             val voiceTemp = File(getRingtoneDir(appContext), VOICE_TEMP_FILE_NAME)
-            val synthesized = synthesizeSpeechToWav(appContext, REMINDER_SPOKEN_SENTENCE, voiceTemp)
+            val cleanSpeech = spokenText.replace("\uD83D\uDCA7", "").trim().ifBlank { REMINDER_SPOKEN_SENTENCE }
+            val synthesized = synthesizeSpeechToWav(appContext, cleanSpeech, voiceTemp)
             if (synthesized && WaterRingtoneGenerator.buildCombinedRingtone(voiceTemp, combinedFile)) {
                 voiceTemp.delete()
                 combinedFile
@@ -92,7 +95,7 @@ object RingtonePlayer {
         context: Context,
         mode: RingtoneMode,
     ) {
-        if (mode == RingtoneMode.SYSTEM_DEFAULT) return
+        if (mode == RingtoneMode.NOTIFICATION_ONLY || mode == RingtoneMode.SILENT_NOTIFICATION) return
         if (!shouldPlaySound(context)) return
 
         val appContext = context.applicationContext
@@ -107,7 +110,7 @@ object RingtonePlayer {
                     if (combined.exists() && combined.length() > 1000) combined else chimeFile
                 }
                 RingtoneMode.CHIME_ONLY -> chimeFile
-                RingtoneMode.SYSTEM_DEFAULT -> chimeFile
+                RingtoneMode.NOTIFICATION_ONLY, RingtoneMode.SILENT_NOTIFICATION -> chimeFile
             }
         }
 
@@ -117,10 +120,13 @@ object RingtonePlayer {
     suspend fun previewRingtone(
         context: Context,
         mode: RingtoneMode,
+        spokenText: String = REMINDER_SPOKEN_SENTENCE,
     ) {
+        if (mode == RingtoneMode.NOTIFICATION_ONLY || mode == RingtoneMode.SILENT_NOTIFICATION) return
         val file = ensureRingtoneAssets(
             context = context,
             includeVoice = mode == RingtoneMode.VOICE_AND_CHIME,
+            spokenText = spokenText,
         )
         playWavAndAwait(file)
     }

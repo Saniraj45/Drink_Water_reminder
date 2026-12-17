@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.time.LocalDate
+import java.time.YearMonth
 
 @Entity(
     tableName = "water_entries",
@@ -29,3 +30,22 @@ data class DaySummary(
     val reachedGoal: Boolean
         get() = totalMl >= goalMl && goalMl > 0
 }
+
+data class MonthSummary(
+    val yearMonth: YearMonth,
+    val totalMl: Int,
+    val averageDailyMl: Int,
+    val daysGoalMet: Int,
+    val activeDays: Int,
+    val totalDaysInMonth: Int,
+    val goalMl: Int,
+)
+
+data class YearSummary(
+    val year: Int,
+    val totalMl: Int,
+    val averageDailyMl: Int,
+    val daysGoalMet: Int,
+    val activeDays: Int,
+    val months: List<MonthSummary>,
+)

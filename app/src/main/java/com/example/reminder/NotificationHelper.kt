@@ -14,11 +14,13 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.RingtoneMode
+import com.example.data.WaterSettings
 
 object NotificationHelper {
 
     const val CHANNEL_ID_DEFAULT = "water_reminders"
     const val CHANNEL_ID_CUSTOM_AUDIO = "water_reminders_custom_audio"
+    const val CHANNEL_ID_SILENT = "water_reminders_silent"
     const val NOTIFICATION_ID = 1001
 
     fun createNotificationChannel(context: Context) {
@@ -30,6 +32,7 @@ object NotificationHelper {
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = context.getString(R.string.notification_channel_description)
+            enableVibration(true)
         }
 
         // Silent channel used when RingtonePlayer plays the custom voice + chime ringtone
@@ -40,10 +43,22 @@ object NotificationHelper {
         ).apply {
             description = context.getString(R.string.notification_channel_description)
             setSound(null, null)
+            enableVibration(true)
+        }
+
+        val silentBannerChannel = NotificationChannel(
+            CHANNEL_ID_SILENT,
+            "${context.getString(R.string.notification_channel_name)} (Silent)",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "Quiet hydration notification banners without sound."
+            setSound(null, null)
+            enableVibration(false)
         }
 
         manager.createNotificationChannel(defaultChannel)
         manager.createNotificationChannel(customAudioChannel)
+        manager.createNotificationChannel(silentBannerChannel)
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -62,6 +77,8 @@ object NotificationHelper {
         todayMl: Int,
         goalMl: Int,
         ringtoneMode: RingtoneMode = RingtoneMode.VOICE_AND_CHIME,
+        customMessage: String = WaterSettings.DEFAULT_REMINDER_MESSAGE,
+        vibrate: Boolean = true,
     ) {
         createNotificationChannel(context)
         if (!hasNotificationPermission(context)) return
@@ -92,20 +109,27 @@ object NotificationHelper {
         } else {
             "Today: %,d ml / %,d ml — %,d ml left".format(todayMl, goalMl, remainingMl)
         }
-        val fullMessage = "${RingtonePlayer.REMINDER_DISPLAY_SENTENCE}\n$progressLine"
+        val displayMessage = customMessage.ifBlank { WaterSettings.DEFAULT_REMINDER_MESSAGE }
+        val fullMessage = "$displayMessage\n$progressLine"
 
-        val channelId = if (ringtoneMode == RingtoneMode.SYSTEM_DEFAULT) {
-            CHANNEL_ID_DEFAULT
-        } else {
-            CHANNEL_ID_CUSTOM_AUDIO
+        val channelId = when (ringtoneMode) {
+            RingtoneMode.NOTIFICATION_ONLY -> CHANNEL_ID_DEFAULT
+            RingtoneMode.SILENT_NOTIFICATION -> CHANNEL_ID_SILENT
+            RingtoneMode.VOICE_AND_CHIME, RingtoneMode.CHIME_ONLY -> CHANNEL_ID_CUSTOM_AUDIO
         }
 
         val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_water_drop)
             .setContentTitle(context.getString(R.string.notification_title))
-            .setContentText(RingtonePlayer.REMINDER_DISPLAY_SENTENCE)
+            .setContentText(displayMessage)
             .setStyle(NotificationCompat.BigTextStyle().bigText(fullMessage))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(
+                if (ringtoneMode == RingtoneMode.SILENT_NOTIFICATION) {
+                    NotificationCompat.PRIORITY_DEFAULT
+                } else {
+                    NotificationCompat.PRIORITY_HIGH
+                }
+            )
             .setAutoCancel(true)
             .setContentIntent(openAppPendingIntent)
             .addAction(
@@ -114,7 +138,10 @@ object NotificationHelper {
                 drankPendingIntent,
             )
 
-        if (ringtoneMode != RingtoneMode.SYSTEM_DEFAULT) {
+        if (!vibrate || ringtoneMode == RingtoneMode.SILENT_NOTIFICATION) {
+            builder.setVibrate(longArrayOf(0L))
+        }
+        if (ringtoneMode != RingtoneMode.NOTIFICATION_ONLY) {
             builder.setSilent(true)
         }
 

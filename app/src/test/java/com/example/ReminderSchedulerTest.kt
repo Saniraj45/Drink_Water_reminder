@@ -1,8 +1,12 @@
 package com.example
 
+import com.example.data.CalendarStatsCalculator
+import com.example.data.RingtoneMode
+import com.example.data.VolumeUnit
 import com.example.data.WaterSettings
 import com.example.reminder.ReminderScheduler
 import com.example.reminder.WaterRingtoneGenerator
+import com.example.ui.formatVolume
 import com.example.widget.WaterWidget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -10,6 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -99,5 +104,62 @@ class ReminderSchedulerTest {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `15 minute reminder interval schedules exactly 15 minutes later`() {
+        val now = ZonedDateTime.of(2026, 12, 17, 10, 0, 0, 0, zone)
+        val settings = WaterSettings(intervalMinutes = 15, startHour = 7, endHour = 22)
+
+        val trigger = ReminderScheduler.computeNextReminderTriggerMillis(now, settings)!!
+        val deltaMillis = trigger - Instant.from(now).toEpochMilli()
+
+        assertEquals(15 * 60_000L, deltaMillis)
+    }
+
+    @Test
+    fun `calendar calculator aggregates monthly yearly and streak stats accurately`() {
+        val totals = mapOf(
+            LocalDate.of(2026, 12, 17) to 5250,
+            LocalDate.of(2026, 12, 16) to 5000,
+            LocalDate.of(2026, 12, 15) to 3500,
+            LocalDate.of(2026, 11, 20) to 5500,
+            LocalDate.of(2025, 12, 10) to 5000,
+        )
+
+        val months2026 = CalendarStatsCalculator.buildMonthSummariesForYear(2026, totals, goalMl = 5000)
+        assertEquals(12, months2026.size)
+        val dec2026 = months2026[11]
+        assertEquals(13750, dec2026.totalMl)
+        assertEquals(3, dec2026.activeDays)
+        assertEquals(2, dec2026.daysGoalMet)
+        assertEquals(4583, dec2026.averageDailyMl)
+
+        val years = CalendarStatsCalculator.buildYearSummaries(totals, goalMl = 5000, currentYear = 2026)
+        assertEquals(listOf(2026, 2025), years.map { it.year })
+        assertEquals(19250, years[0].totalMl)
+        assertEquals(3, years[0].daysGoalMet)
+        assertEquals(5000, years[1].totalMl)
+
+        val streak = CalendarStatsCalculator.computeCurrentStreak(
+            dailyTotals = totals,
+            goalMl = 5000,
+            today = LocalDate.of(2026, 12, 17),
+        )
+        assertEquals(2, streak)
+    }
+
+    @Test
+    fun `ringtone mode preserves notification only and legacy system default`() {
+        assertEquals(RingtoneMode.NOTIFICATION_ONLY, RingtoneMode.fromStored("NOTIFICATION_ONLY"))
+        assertEquals(RingtoneMode.NOTIFICATION_ONLY, RingtoneMode.fromStored("SYSTEM_DEFAULT"))
+        assertEquals(RingtoneMode.SILENT_NOTIFICATION, RingtoneMode.fromStored("SILENT_NOTIFICATION"))
+        assertEquals(RingtoneMode.VOICE_AND_CHIME, RingtoneMode.fromStored(null))
+    }
+
+    @Test
+    fun `volume formatter supports ml and liters`() {
+        assertEquals("2,500 ml", formatVolume(2500, VolumeUnit.MILLILITERS))
+        assertEquals("2.5 L", formatVolume(2500, VolumeUnit.LITERS))
     }
 }

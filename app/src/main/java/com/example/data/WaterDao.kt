@@ -18,6 +18,12 @@ interface WaterDao {
 
     @Query(
         "SELECT * FROM water_entries WHERE dateKey = :dateKey " +
+            "ORDER BY timestampMillis DESC, id DESC"
+    )
+    fun observeEntriesForDate(dateKey: String): Flow<List<WaterEntry>>
+
+    @Query(
+        "SELECT * FROM water_entries WHERE dateKey = :dateKey " +
             "ORDER BY timestampMillis DESC, id DESC LIMIT 1"
     )
     fun observeLatestEntryForDate(dateKey: String): Flow<WaterEntry?>
@@ -33,6 +39,12 @@ interface WaterDao {
             "FROM water_entries WHERE dateKey >= :startDateKey GROUP BY dateKey"
     )
     fun observeDailyTotalsSince(startDateKey: String): Flow<List<DailyTotal>>
+
+    @Query(
+        "SELECT dateKey, COALESCE(SUM(amountMl), 0) AS totalMl " +
+            "FROM water_entries GROUP BY dateKey ORDER BY dateKey DESC"
+    )
+    fun observeAllDailyTotals(): Flow<List<DailyTotal>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: WaterEntry): Long
