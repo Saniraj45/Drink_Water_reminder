@@ -86,4 +86,8 @@ class WaterRepository(
     suspend fun dismissBatteryPrompt() {
         settingsStore.setBatteryPromptDismissed(true)
     }
+
+    suspend fun updateRingtoneMode(mode: RingtoneMode) {
+        settingsStore.setRingtoneMode(mode)
+    }
 }

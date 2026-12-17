@@ -19,6 +19,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
 
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
+                RingtonePlayer.stop()
                 val repository = WaterRepository(appContext)
                 repository.logWater(250)
                 NotificationHelper.cancelReminder(appContext)

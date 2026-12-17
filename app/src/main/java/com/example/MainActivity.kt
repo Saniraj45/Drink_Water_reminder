@@ -102,6 +102,9 @@ class MainActivity : ComponentActivity() {
                             onUpdateInterval = viewModel::updateIntervalMinutes,
                             onUpdateStartTime = viewModel::updateStartTime,
                             onUpdateEndTime = viewModel::updateEndTime,
+                            onUpdateRingtoneMode = viewModel::updateRingtoneMode,
+                            onToggleRingtonePreview = viewModel::toggleRingtonePreview,
+                            onPrepareRingtoneShare = viewModel::prepareRingtoneForShare,
                             onRequestNotificationPermission = requestNotifications,
                             onSendTestNotification = viewModel::sendTestNotification,
                         )

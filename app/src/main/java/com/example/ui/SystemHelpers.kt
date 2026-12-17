@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.FileProvider
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -39,6 +41,22 @@ fun openExactAlarmSettings(context: Context) {
             runCatching { context.startActivity(appDetails) }
         }
     }
+}
+
+fun shareRingtoneWavFile(context: Context, file: File) {
+    if (!file.exists()) return
+    val uri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        file,
+    )
+    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "audio/wav"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, "HydroDrop Water Reminder Ringtone")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(shareIntent, "Share Water Reminder Ringtone"))
 }
 
 fun formatTime12Hour(hour: Int, minute: Int): String {

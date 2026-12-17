@@ -13,22 +13,37 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.data.RingtoneMode
 
 object NotificationHelper {
 
-    const val CHANNEL_ID = "water_reminders"
+    const val CHANNEL_ID_DEFAULT = "water_reminders"
+    const val CHANNEL_ID_CUSTOM_AUDIO = "water_reminders_custom_audio"
     const val NOTIFICATION_ID = 1001
 
     fun createNotificationChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val channel = NotificationChannel(
-            CHANNEL_ID,
+
+        val defaultChannel = NotificationChannel(
+            CHANNEL_ID_DEFAULT,
             context.getString(R.string.notification_channel_name),
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = context.getString(R.string.notification_channel_description)
         }
-        manager.createNotificationChannel(channel)
+
+        // Silent channel used when RingtonePlayer plays the custom voice + chime ringtone
+        val customAudioChannel = NotificationChannel(
+            CHANNEL_ID_CUSTOM_AUDIO,
+            "${context.getString(R.string.notification_channel_name)} (Voice & Chime)",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = context.getString(R.string.notification_channel_description)
+            setSound(null, null)
+        }
+
+        manager.createNotificationChannel(defaultChannel)
+        manager.createNotificationChannel(customAudioChannel)
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -42,7 +57,12 @@ object NotificationHelper {
         }
     }
 
-    fun showWaterReminder(context: Context, todayMl: Int, goalMl: Int) {
+    fun showWaterReminder(
+        context: Context,
+        todayMl: Int,
+        goalMl: Int,
+        ringtoneMode: RingtoneMode = RingtoneMode.VOICE_AND_CHIME,
+    ) {
         createNotificationChannel(context)
         if (!hasNotificationPermission(context)) return
 
@@ -67,17 +87,24 @@ object NotificationHelper {
         )
 
         val remainingMl = (goalMl - todayMl).coerceAtLeast(0)
-        val bodyText = if (remainingMl == 0) {
-            "Today: %,d ml / %,d ml — Daily goal reached! Keep sipping.".format(todayMl, goalMl)
+        val progressLine = if (remainingMl == 0) {
+            "Today: %,d ml / %,d ml — Daily goal reached!".format(todayMl, goalMl)
         } else {
-            "Today: %,d ml / %,d ml — %,d ml left to go.".format(todayMl, goalMl, remainingMl)
+            "Today: %,d ml / %,d ml — %,d ml left".format(todayMl, goalMl, remainingMl)
+        }
+        val fullMessage = "${RingtonePlayer.REMINDER_DISPLAY_SENTENCE}\n$progressLine"
+
+        val channelId = if (ringtoneMode == RingtoneMode.SYSTEM_DEFAULT) {
+            CHANNEL_ID_DEFAULT
+        } else {
+            CHANNEL_ID_CUSTOM_AUDIO
         }
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_water_drop)
             .setContentTitle(context.getString(R.string.notification_title))
-            .setContentText(bodyText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
+            .setContentText(RingtonePlayer.REMINDER_DISPLAY_SENTENCE)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(fullMessage))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(openAppPendingIntent)
@@ -86,10 +113,13 @@ object NotificationHelper {
                 context.getString(R.string.notification_action_drank_250),
                 drankPendingIntent,
             )
-            .build()
+
+        if (ringtoneMode != RingtoneMode.SYSTEM_DEFAULT) {
+            builder.setSilent(true)
+        }
 
         try {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
         } catch (_: SecurityException) {
             // Permission was revoked between check and notify
         }

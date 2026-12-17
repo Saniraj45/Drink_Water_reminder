@@ -4,12 +4,24 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "hydro_settings")
+
+enum class RingtoneMode(val label: String) {
+    VOICE_AND_CHIME("Voice + Chime"),
+    CHIME_ONLY("Water Chime"),
+    SYSTEM_DEFAULT("Phone Default");
+
+    companion object {
+        fun fromStored(value: String?): RingtoneMode =
+            entries.firstOrNull { it.name == value } ?: VOICE_AND_CHIME
+    }
+}
 
 data class WaterSettings(
     val dailyGoalMl: Int = DEFAULT_GOAL_ML,
@@ -20,6 +32,7 @@ data class WaterSettings(
     val endMinute: Int = DEFAULT_END_MINUTE,
     val remindersEnabled: Boolean = true,
     val batteryPromptDismissed: Boolean = false,
+    val ringtoneMode: RingtoneMode = RingtoneMode.VOICE_AND_CHIME,
 ) {
     val startTotalMinutes: Int
         get() = startHour * 60 + startMinute
@@ -48,6 +61,7 @@ class SettingsStore(private val context: Context) {
         val END_MINUTE = intPreferencesKey("end_minute")
         val REMINDERS_ENABLED = booleanPreferencesKey("reminders_enabled")
         val BATTERY_PROMPT_DISMISSED = booleanPreferencesKey("battery_prompt_dismissed")
+        val RINGTONE_MODE = stringPreferencesKey("ringtone_mode")
     }
 
     val settingsFlow: Flow<WaterSettings> = context.dataStore.data.map { prefs ->
@@ -60,6 +74,7 @@ class SettingsStore(private val context: Context) {
             endMinute = prefs[Keys.END_MINUTE] ?: WaterSettings.DEFAULT_END_MINUTE,
             remindersEnabled = prefs[Keys.REMINDERS_ENABLED] ?: true,
             batteryPromptDismissed = prefs[Keys.BATTERY_PROMPT_DISMISSED] ?: false,
+            ringtoneMode = RingtoneMode.fromStored(prefs[Keys.RINGTONE_MODE]),
         )
     }
 
@@ -95,5 +110,9 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setBatteryPromptDismissed(dismissed: Boolean) {
         context.dataStore.edit { it[Keys.BATTERY_PROMPT_DISMISSED] = dismissed }
+    }
+
+    suspend fun setRingtoneMode(mode: RingtoneMode) {
+        context.dataStore.edit { it[Keys.RINGTONE_MODE] = mode.name }
     }
 }

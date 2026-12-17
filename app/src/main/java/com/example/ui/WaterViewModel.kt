@@ -5,11 +5,13 @@ import android.os.PowerManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.DaySummary
+import com.example.data.RingtoneMode
 import com.example.data.WaterEntry
 import com.example.data.WaterRepository
 import com.example.data.WaterSettings
 import com.example.reminder.NotificationHelper
 import com.example.reminder.ReminderScheduler
+import com.example.reminder.RingtonePlayer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.LocalDate
 
 data class WaterUiState(
@@ -29,6 +32,7 @@ data class WaterUiState(
     val hasNotificationPermission: Boolean = true,
     val canScheduleExactAlarms: Boolean = true,
     val isIgnoringBatteryOptimizations: Boolean = true,
+    val isPreviewingRingtone: Boolean = false,
 ) {
     val remainingMl: Int
         get() = (dailyGoalMl - todayMl).coerceAtLeast(0)
@@ -50,6 +54,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = WaterRepository(appContext)
     private val todayFlow = MutableStateFlow(LocalDate.now())
     private val systemStatusTrigger = MutableStateFlow(0)
+    private val isPreviewingFlow = MutableStateFlow(false)
 
     private val todayTotalFlow = todayFlow.flatMapLatest { repository.observeTodayTotal(it) }
     private val todayLatestEntryFlow = todayFlow.flatMapLatest { repository.observeTodayLatestEntry(it) }
@@ -61,7 +66,15 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         historyFlow,
         repository.settingsFlow,
         systemStatusTrigger,
-    ) { todayMl, lastEntry, history, settings, _ ->
+        isPreviewingFlow,
+    ) { values ->
+        val todayMl = values[0] as Int
+        val lastEntry = values[1] as WaterEntry?
+        @Suppress("UNCHECKED_CAST")
+        val history = values[2] as List<DaySummary>
+        val settings = values[3] as WaterSettings
+        val isPreviewing = values[5] as Boolean
+
         WaterUiState(
             todayMl = todayMl,
             dailyGoalMl = settings.dailyGoalMl,
@@ -71,6 +84,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
             hasNotificationPermission = NotificationHelper.hasNotificationPermission(appContext),
             canScheduleExactAlarms = ReminderScheduler.canScheduleExactAlarms(appContext),
             isIgnoringBatteryOptimizations = checkIgnoringBatteryOptimizations(),
+            isPreviewingRingtone = isPreviewing,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -83,6 +97,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
             val settings = repository.getSettings()
             ReminderScheduler.scheduleNextReminder(appContext, settings)
             ReminderScheduler.scheduleMidnightReset(appContext)
+            RingtonePlayer.ensureRingtoneAssets(appContext, includeVoice = true)
         }
     }
 
@@ -154,6 +169,45 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateRingtoneMode(mode: RingtoneMode) {
+        viewModelScope.launch {
+            repository.updateRingtoneMode(mode)
+            if (mode == RingtoneMode.VOICE_AND_CHIME) {
+                RingtonePlayer.ensureRingtoneAssets(appContext, includeVoice = true)
+            }
+        }
+    }
+
+    fun toggleRingtonePreview() {
+        if (isPreviewingFlow.value) {
+            RingtonePlayer.stop()
+            isPreviewingFlow.value = false
+            return
+        }
+        viewModelScope.launch {
+            isPreviewingFlow.value = true
+            try {
+                val mode = uiState.value.settings.ringtoneMode
+                val previewMode = if (mode == RingtoneMode.SYSTEM_DEFAULT) {
+                    RingtoneMode.VOICE_AND_CHIME
+                } else {
+                    mode
+                }
+                RingtonePlayer.previewRingtone(appContext, previewMode)
+            } finally {
+                isPreviewingFlow.value = false
+            }
+        }
+    }
+
+    fun prepareRingtoneForShare(onReady: (File) -> Unit) {
+        viewModelScope.launch {
+            val includeVoice = uiState.value.settings.ringtoneMode != RingtoneMode.CHIME_ONLY
+            val file = RingtonePlayer.ensureRingtoneAssets(appContext, includeVoice = includeVoice)
+            onReady(file)
+        }
+    }
+
     fun dismissBatteryPrompt() {
         viewModelScope.launch {
             repository.dismissBatteryPrompt()
@@ -166,11 +220,22 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
             context = appContext,
             todayMl = state.todayMl,
             goalMl = state.dailyGoalMl,
+            ringtoneMode = state.settings.ringtoneMode,
         )
+        if (state.settings.ringtoneMode != RingtoneMode.SYSTEM_DEFAULT) {
+            viewModelScope.launch {
+                RingtonePlayer.playForReminder(appContext, state.settings.ringtoneMode)
+            }
+        }
     }
 
     private fun checkIgnoringBatteryOptimizations(): Boolean {
         val powerManager = appContext.getSystemService(PowerManager::class.java) ?: return true
         return powerManager.isIgnoringBatteryOptimizations(appContext.packageName)
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        RingtonePlayer.stop()
     }
 }

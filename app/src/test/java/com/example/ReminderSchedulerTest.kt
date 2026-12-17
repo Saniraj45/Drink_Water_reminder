@@ -2,10 +2,13 @@ package com.example
 
 import com.example.data.WaterSettings
 import com.example.reminder.ReminderScheduler
+import com.example.reminder.WaterRingtoneGenerator
 import com.example.widget.WaterWidget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -74,5 +77,27 @@ class ReminderSchedulerTest {
         val deltaMillis = trigger - Instant.from(now).toEpochMilli()
 
         assertEquals(60_000L, deltaMillis)
+    }
+
+    @Test
+    fun `chime wav generator produces valid readable wav and combines with voice`() {
+        val tempDir = File(System.getProperty("java.io.tmpdir"), "hydrodrop_test_${System.nanoTime()}")
+        tempDir.mkdirs()
+        try {
+            val chimeFile = File(tempDir, "chime.wav")
+            val combinedFile = File(tempDir, "combined.wav")
+
+            WaterRingtoneGenerator.generateChimeWav(chimeFile)
+            val parsedChime = WaterRingtoneGenerator.readWavFile(chimeFile)
+            assertTrue(parsedChime != null && parsedChime.pcmSamples.isNotEmpty())
+
+            val combinedOk = WaterRingtoneGenerator.buildCombinedRingtone(chimeFile, combinedFile)
+            assertTrue(combinedOk)
+
+            val parsedCombined = WaterRingtoneGenerator.readWavFile(combinedFile)
+            assertTrue(parsedCombined != null && parsedCombined.pcmSamples.size > parsedChime!!.pcmSamples.size)
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

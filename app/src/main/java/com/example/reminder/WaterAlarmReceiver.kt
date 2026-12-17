@@ -25,16 +25,18 @@ class WaterAlarmReceiver : BroadcastReceiver() {
                     ACTION_REMINDER -> {
                         val settings = repository.getSettings()
                         val now = ZonedDateTime.now()
-                        if (settings.remindersEnabled) {
-                            if (ReminderScheduler.isWithinReminderWindow(now, settings)) {
-                                val todayMl = repository.getTodayTotal(now.toLocalDate())
-                                NotificationHelper.showWaterReminder(
-                                    context = appContext,
-                                    todayMl = todayMl,
-                                    goalMl = settings.dailyGoalMl,
-                                )
-                            }
-                            ReminderScheduler.scheduleNextReminder(appContext, settings, now)
+                        ReminderScheduler.scheduleNextReminder(appContext, settings, now)
+                        if (settings.remindersEnabled &&
+                            ReminderScheduler.isWithinReminderWindow(now, settings)
+                        ) {
+                            val todayMl = repository.getTodayTotal(now.toLocalDate())
+                            NotificationHelper.showWaterReminder(
+                                context = appContext,
+                                todayMl = todayMl,
+                                goalMl = settings.dailyGoalMl,
+                                ringtoneMode = settings.ringtoneMode,
+                            )
+                            RingtonePlayer.playForReminder(appContext, settings.ringtoneMode)
                         }
                     }
 
