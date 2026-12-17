@@ -80,12 +80,14 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.DaySummary
 import com.example.data.VolumeUnit
+import com.example.reminder.ReminderScheduler
 import com.example.ui.theme.AquaCyan
 import com.example.ui.theme.OceanBlue
 import com.example.ui.theme.SkyBlue
 import com.example.ui.theme.SuccessMint
 import com.example.ui.theme.SuccessTeal
 import kotlinx.coroutines.launch
+import java.time.ZonedDateTime
 
 @Composable
 fun HomeScreen(
@@ -144,15 +146,8 @@ fun HomeScreen(
                         actionLabel = "Allow",
                         onAction = onRequestNotificationPermission,
                     )
-                } else if (!uiState.isIgnoringBatteryOptimizations && uiState.settings.remindersEnabled) {
-                    PermissionBanner(
-                        icon = Icons.Outlined.BatteryAlert,
-                        title = "Battery optimization is active",
-                        description = "Allow unrestricted background use so reminders always fire on time.",
-                        actionLabel = "Fix",
-                        onAction = { openBatteryOptimizationSettings(context) },
-                    )
-                } else if (!uiState.canScheduleExactAlarms && uiState.settings.remindersEnabled) {
+                }
+                if (!uiState.canScheduleExactAlarms && uiState.settings.remindersEnabled) {
                     PermissionBanner(
                         icon = Icons.Outlined.Schedule,
                         title = "Exact alarms recommended",
@@ -161,6 +156,30 @@ fun HomeScreen(
                         onAction = { openExactAlarmSettings(context) },
                     )
                 }
+                if (!uiState.isIgnoringBatteryOptimizations && uiState.settings.remindersEnabled) {
+                    PermissionBanner(
+                        icon = Icons.Outlined.BatteryAlert,
+                        title = "Battery optimization is active",
+                        description = "Allow unrestricted background use so reminders always fire on time.",
+                        actionLabel = "Fix",
+                        onAction = { openBatteryOptimizationSettings(context) },
+                    )
+                }
+
+                val isOutsideActiveHours = remember(uiState.settings) {
+                    uiState.settings.remindersEnabled &&
+                        uiState.settings.intervalMinutes != 1 &&
+                        !ReminderScheduler.isWithinReminderWindow(
+                            now = ZonedDateTime.now(),
+                            settings = uiState.settings,
+                            toleranceMinutes = 0L,
+                        )
+                }
+                val activeHoursRange = "${
+                    formatTime12Hour(uiState.settings.startHour, uiState.settings.startMinute)
+                } – ${
+                    formatTime12Hour(uiState.settings.endHour, uiState.settings.endMinute)
+                }"
 
                 ProgressRingCard(
                     todayMl = uiState.todayMl,
@@ -174,6 +193,9 @@ fun HomeScreen(
                     } else {
                         0L
                     },
+                    isOutsideActiveHours = isOutsideActiveHours,
+                    activeHoursRange = activeHoursRange,
+                    onEditActiveHours = onOpenSettings,
                 )
 
                 QuickAddRow(
@@ -412,6 +434,9 @@ private fun ProgressRingCard(
     progressFraction: Float,
     unit: VolumeUnit,
     nextReminderAtMillis: Long,
+    isOutsideActiveHours: Boolean,
+    activeHoursRange: String,
+    onEditActiveHours: () -> Unit,
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = progressFraction,
@@ -540,23 +565,48 @@ private fun ProgressRingCard(
             }
 
             if (nextReminderAtMillis > 0L) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Schedule,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "Next reminder: ${formatEpochTime12Hour(nextReminderAtMillis)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Next reminder: ${formatEpochTime12Hour(nextReminderAtMillis)}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                        if (isOutsideActiveHours) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            TextButton(
+                                onClick = onEditActiveHours,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Text(
+                                    text = "Outside active hours ($activeHoursRange) • Edit",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

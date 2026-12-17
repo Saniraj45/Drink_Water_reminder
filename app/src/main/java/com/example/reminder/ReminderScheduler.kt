@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
+import com.example.MainActivity
 import com.example.data.WaterSettings
 import java.time.LocalDate
 import java.time.LocalTime
@@ -16,11 +17,12 @@ object ReminderScheduler {
 
     private const val REMINDER_REQUEST_CODE = 3001
     private const val MIDNIGHT_REQUEST_CODE = 3002
+    private const val TEST_ALARM_REQUEST_CODE = 3003
 
     fun canScheduleExactAlarms(context: Context): Boolean {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            alarmManager.canScheduleExactAlarms() || isIgnoringBatteryOptimizations(context)
+            alarmManager.canScheduleExactAlarms()
         } else {
             true
         }
@@ -49,7 +51,29 @@ object ReminderScheduler {
             return null
         }
 
-        scheduleAlarm(context, alarmManager, triggerAtMillis, pendingIntent)
+        scheduleAlarm(
+            context = context,
+            alarmManager = alarmManager,
+            triggerAtMillis = triggerAtMillis,
+            pendingIntent = pendingIntent,
+            preferAlarmClock = settings.intervalMinutes < 10,
+        )
+        return triggerAtMillis
+    }
+
+    fun scheduleTestAlarmInSeconds(
+        context: Context,
+        seconds: Long = 10L,
+    ): Long {
+        val triggerAtMillis = System.currentTimeMillis() + seconds.coerceAtLeast(3L) * 1000L
+        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return triggerAtMillis
+        scheduleAlarm(
+            context = context,
+            alarmManager = alarmManager,
+            triggerAtMillis = triggerAtMillis,
+            pendingIntent = testAlarmPendingIntent(context),
+            preferAlarmClock = true,
+        )
         return triggerAtMillis
     }
 
@@ -72,10 +96,19 @@ object ReminderScheduler {
 
         val nowMillis = now.toInstant().toEpochMilli()
         val storedTrigger = settings.nextReminderAtMillis
-        val maxReasonableDelayMs = settings.intervalMinutes.coerceAtLeast(1) * 60_000L + 24 * 60 * 60_000L
+        val maxReasonableDelayMs = if (settings.intervalMinutes == 1) {
+            90_000L
+        } else {
+            settings.intervalMinutes.coerceAtLeast(1) * 60_000L + 24 * 60 * 60_000L
+        }
         if (storedTrigger > nowMillis + 5_000L && storedTrigger - nowMillis <= maxReasonableDelayMs) {
-            // Ensure the PendingIntent is still armed with AlarmManager for storedTrigger
-            scheduleAlarm(context, alarmManager, storedTrigger, pendingIntent)
+            scheduleAlarm(
+                context = context,
+                alarmManager = alarmManager,
+                triggerAtMillis = storedTrigger,
+                pendingIntent = pendingIntent,
+                preferAlarmClock = settings.intervalMinutes < 10,
+            )
             return storedTrigger
         }
 
@@ -94,7 +127,13 @@ object ReminderScheduler {
     ) {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
         val nextMidnight = today.plusDays(1).atTime(0, 0, 5).atZone(zoneId).toInstant().toEpochMilli()
-        scheduleAlarm(context, alarmManager, nextMidnight, midnightPendingIntent(context))
+        scheduleAlarm(
+            context = context,
+            alarmManager = alarmManager,
+            triggerAtMillis = nextMidnight,
+            pendingIntent = midnightPendingIntent(context),
+            preferAlarmClock = false,
+        )
     }
 
     private fun scheduleAlarm(
@@ -102,10 +141,29 @@ object ReminderScheduler {
         alarmManager: AlarmManager,
         triggerAtMillis: Long,
         pendingIntent: PendingIntent,
+        preferAlarmClock: Boolean,
     ) {
         val canExact = canScheduleExactAlarms(context)
 
-        if (canExact) {
+        if (canExact && preferAlarmClock) {
+            try {
+                val showIntent = PendingIntent.getActivity(
+                    context,
+                    3004,
+                    Intent(context, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                alarmManager.setAlarmClock(
+                    AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent),
+                    pendingIntent,
+                )
+                return
+            } catch (_: SecurityException) {
+                // Fall through
+            }
+        }
+
+        if (canExact || isIgnoringBatteryOptimizations(context)) {
             try {
                 alarmManager.setExactAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
@@ -114,7 +172,7 @@ object ReminderScheduler {
                 )
                 return
             } catch (_: SecurityException) {
-                // Fall back to inexact alarm if exact permission was revoked
+                // Fall back to inexact alarm if exact permission was not granted
             }
         }
 
@@ -132,11 +190,17 @@ object ReminderScheduler {
         if (!settings.remindersEnabled) return null
 
         val intervalMins = settings.intervalMinutes.coerceAtLeast(1).toLong()
+        val candidate = now.plusMinutes(intervalMins)
+
+        // 1-minute debug test mode always fires in 60 seconds regardless of active hours
+        if (intervalMins == 1L) {
+            return candidate.toInstant().toEpochMilli()
+        }
+
         val startTime = LocalTime.of(settings.startHour, settings.startMinute)
         val endTime = LocalTime.of(settings.endHour, settings.endMinute)
         val todayStart = now.toLocalDate().atTime(startTime).atZone(now.zone)
         val todayEnd = now.toLocalDate().atTime(endTime).atZone(now.zone)
-        val candidate = now.plusMinutes(intervalMins)
 
         val triggerTime = if (!startTime.isAfter(endTime)) {
             when {
@@ -145,7 +209,7 @@ object ReminderScheduler {
                 else -> todayStart.plusDays(1)
             }
         } else {
-            // Overnight window fallback if user sets endTime earlier than startTime
+            // Overnight window fallback if user sets endTime earlier than startTime (e.g. 8 AM to 12 AM midnight)
             val currentTime = now.toLocalTime()
             val insideOvernightWindow = !currentTime.isBefore(startTime) || !currentTime.isAfter(endTime)
             if (insideOvernightWindow) {
@@ -181,6 +245,7 @@ object ReminderScheduler {
         todayMl: Int,
     ): Boolean {
         if (!settings.remindersEnabled) return false
+        if (settings.intervalMinutes == 1) return true
         if (!isWithinReminderWindow(now, settings)) return false
         if (settings.pauseWhenGoalReached && todayMl >= settings.dailyGoalMl) return false
         return true
@@ -205,6 +270,18 @@ object ReminderScheduler {
         return PendingIntent.getBroadcast(
             context,
             MIDNIGHT_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun testAlarmPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context, WaterAlarmReceiver::class.java).apply {
+            action = WaterAlarmReceiver.ACTION_TEST_ALARM
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            TEST_ALARM_REQUEST_CODE,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

@@ -165,13 +165,15 @@ object NotificationHelper {
         }
 
         try {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
+            val compatManager = NotificationManagerCompat.from(context)
+            compatManager.cancel(NOTIFICATION_ID)
+            compatManager.notify(NOTIFICATION_ID, builder.build())
         } catch (_: SecurityException) {
             // Permission was revoked between check and notify
         }
     }
 
     fun cancelReminder(context: Context) {
-        NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+        NotificationManagerCompat.from(context).cancelAll()
     }
 }

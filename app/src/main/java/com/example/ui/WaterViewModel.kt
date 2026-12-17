@@ -223,6 +223,16 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateActiveHours(startHour: Int, startMinute: Int, endHour: Int, endMinute: Int) {
+        viewModelScope.launch {
+            repository.updateStartTime(startHour, startMinute)
+            repository.updateEndTime(endHour, endMinute)
+            val updated = repository.getSettings()
+            val scheduledAt = ReminderScheduler.scheduleNextReminder(appContext, updated) ?: 0L
+            repository.updateNextReminderAtMillis(scheduledAt)
+        }
+    }
+
     fun setRemindersEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.updateRemindersEnabled(enabled)
@@ -359,6 +369,10 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
                 RingtonePlayer.playForReminder(appContext, state.settings.ringtoneMode)
             }
         }
+    }
+
+    fun scheduleTenSecondTestAlarm() {
+        ReminderScheduler.scheduleTestAlarmInSeconds(appContext, seconds = 10L)
     }
 
     private fun checkIgnoringBatteryOptimizations(): Boolean {

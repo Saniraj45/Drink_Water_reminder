@@ -220,6 +220,7 @@ class MainActivity : ComponentActivity() {
                                 onUpdateInterval = viewModel::updateIntervalMinutes,
                                 onUpdateStartTime = viewModel::updateStartTime,
                                 onUpdateEndTime = viewModel::updateEndTime,
+                                onUpdateActiveHours = viewModel::updateActiveHours,
                                 onUpdateRingtoneMode = viewModel::updateRingtoneMode,
                                 onUpdateQuickAddSizes = viewModel::updateQuickAddSizes,
                                 onUpdateVolumeUnit = viewModel::updateVolumeUnit,
@@ -231,6 +232,7 @@ class MainActivity : ComponentActivity() {
                                 onPrepareRingtoneShare = viewModel::prepareRingtoneForShare,
                                 onRequestNotificationPermission = requestNotifications,
                                 onSendTestNotification = viewModel::sendTestNotification,
+                                onScheduleTestAlarm = viewModel::scheduleTenSecondTestAlarm,
                             )
                         }
                     }

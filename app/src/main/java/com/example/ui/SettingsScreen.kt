@@ -66,8 +66,10 @@ import com.example.data.AppThemeMode
 import com.example.data.RingtoneMode
 import com.example.data.VolumeUnit
 import com.example.data.WaterSettings
+import com.example.reminder.ReminderScheduler
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.ZonedDateTime
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -80,6 +82,7 @@ fun SettingsScreen(
     onUpdateInterval: (Int) -> Unit,
     onUpdateStartTime: (Int, Int) -> Unit,
     onUpdateEndTime: (Int, Int) -> Unit,
+    onUpdateActiveHours: (Int, Int, Int, Int) -> Unit,
     onUpdateRingtoneMode: (RingtoneMode) -> Unit,
     onUpdateQuickAddSizes: (Int, Int) -> Unit,
     onUpdateVolumeUnit: (VolumeUnit) -> Unit,
@@ -91,6 +94,7 @@ fun SettingsScreen(
     onPrepareRingtoneShare: (onReady: (File) -> Unit) -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onSendTestNotification: () -> Unit,
+    onScheduleTestAlarm: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -487,6 +491,37 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.titleMedium,
                         )
 
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            val is7to22 = uiState.settings.startHour == 7 && uiState.settings.startMinute == 0 &&
+                                uiState.settings.endHour == 22 && uiState.settings.endMinute == 0
+                            val is8to23 = uiState.settings.startHour == 8 && uiState.settings.startMinute == 0 &&
+                                uiState.settings.endHour == 23 && uiState.settings.endMinute == 0
+                            val isAllDay = uiState.settings.startHour == 0 && uiState.settings.startMinute == 0 &&
+                                uiState.settings.endHour == 23 && uiState.settings.endMinute == 59
+
+                            FilterChip(
+                                selected = is7to22,
+                                enabled = uiState.settings.remindersEnabled,
+                                onClick = { onUpdateActiveHours(7, 0, 22, 0) },
+                                label = { Text("7 AM – 10 PM") },
+                            )
+                            FilterChip(
+                                selected = is8to23,
+                                enabled = uiState.settings.remindersEnabled,
+                                onClick = { onUpdateActiveHours(8, 0, 23, 0) },
+                                label = { Text("8 AM – 11 PM") },
+                            )
+                            FilterChip(
+                                selected = isAllDay,
+                                enabled = uiState.settings.remindersEnabled,
+                                onClick = { onUpdateActiveHours(0, 0, 23, 59) },
+                                label = { Text("All Day (24h)") },
+                            )
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -497,7 +532,7 @@ fun SettingsScreen(
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(56.dp)
+                                    .height(58.dp)
                                     .testTag("start_time_button"),
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -522,7 +557,7 @@ fun SettingsScreen(
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(56.dp)
+                                    .height(58.dp)
                                     .testTag("end_time_button"),
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -539,6 +574,32 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.labelLarge,
                                     )
                                 }
+                            }
+                        }
+
+                        val outsideActiveWindow = remember(uiState.settings) {
+                            uiState.settings.remindersEnabled &&
+                                uiState.settings.intervalMinutes != 1 &&
+                                !ReminderScheduler.isWithinReminderWindow(
+                                    now = ZonedDateTime.now(),
+                                    settings = uiState.settings,
+                                    toleranceMinutes = 0L,
+                                )
+                        }
+                        if (outsideActiveWindow) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "Current time is outside active hours. Scheduled reminders will resume at " +
+                                        "${formatTime12Hour(uiState.settings.startHour, uiState.settings.startMinute)} " +
+                                        "(note: 12:00 PM is noon, 12:00 AM is midnight). 1 min (Test) always fires anytime.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(12.dp),
+                                )
                             }
                         }
                     }
@@ -726,6 +787,26 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Send Test Reminder Now")
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (!uiState.hasNotificationPermission) {
+                                    onRequestNotificationPermission()
+                                } else {
+                                    onScheduleTestAlarm()
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Background test alarm set for 10 seconds!")
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("test_alarm_10s_button"),
+                            shape = RoundedCornerShape(16.dp),
+                        ) {
+                            Text("Test Background Alarm (10 sec)")
                         }
                     }
                 }

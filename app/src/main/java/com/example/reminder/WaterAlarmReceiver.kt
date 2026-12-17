@@ -60,6 +60,25 @@ class WaterAlarmReceiver : BroadcastReceiver() {
                         }
                     }
 
+                    ACTION_TEST_ALARM -> {
+                        val settings = repository.getSettings()
+                        val todayMl = repository.getTodayTotal(ZonedDateTime.now().toLocalDate())
+                        NotificationHelper.showWaterReminder(
+                            context = appContext,
+                            todayMl = todayMl,
+                            goalMl = settings.dailyGoalMl,
+                            ringtoneMode = settings.ringtoneMode,
+                            customMessage = settings.customReminderMessage,
+                            vibrate = settings.vibrateOnReminder,
+                            quickAddPrimaryMl = settings.quickAddPrimaryMl,
+                        )
+                        if (settings.ringtoneMode == RingtoneMode.VOICE_AND_CHIME ||
+                            settings.ringtoneMode == RingtoneMode.CHIME_ONLY
+                        ) {
+                            RingtonePlayer.playForReminder(appContext, settings.ringtoneMode)
+                        }
+                    }
+
                     ACTION_MIDNIGHT_RESET -> {
                         NotificationHelper.cancelReminder(appContext)
                         WaterWidget.refreshAll(appContext)
@@ -78,5 +97,6 @@ class WaterAlarmReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_REMINDER = "com.example.hydrodrop.ACTION_REMINDER"
         const val ACTION_MIDNIGHT_RESET = "com.example.hydrodrop.ACTION_MIDNIGHT_RESET"
+        const val ACTION_TEST_ALARM = "com.example.hydrodrop.ACTION_TEST_ALARM"
     }
 }

@@ -185,4 +185,20 @@ class ReminderSchedulerTest {
         assertTrue(!ReminderScheduler.shouldFireReminder(now, pausedSettings, todayMl = 5000))
         assertTrue(ReminderScheduler.shouldFireReminder(now, unpausedSettings, todayMl = 5500))
     }
+
+    @Test
+    fun `debug 1 minute test fires even outside active hours`() {
+        val lateNight = ZonedDateTime.of(2026, 12, 17, 22, 45, 0, 0, zone)
+        val settings = WaterSettings(
+            intervalMinutes = 1,
+            startHour = 8,
+            endHour = 12,
+        )
+
+        val trigger = ReminderScheduler.computeNextReminderTriggerMillis(lateNight, settings)!!
+        val deltaMillis = trigger - Instant.from(lateNight).toEpochMilli()
+
+        assertEquals(60_000L, deltaMillis)
+        assertTrue(ReminderScheduler.shouldFireReminder(lateNight, settings, todayMl = 0))
+    }
 }
