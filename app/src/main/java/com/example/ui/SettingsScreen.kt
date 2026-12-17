@@ -1,0 +1,508 @@
+package com.example.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
+import com.example.R
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    uiState: WaterUiState,
+    onBack: () -> Unit,
+    onUpdateGoal: (Int) -> Unit,
+    onToggleReminders: (Boolean) -> Unit,
+    onUpdateInterval: (Int) -> Unit,
+    onUpdateStartTime: (Int, Int) -> Unit,
+    onUpdateEndTime: (Int, Int) -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onSendTestNotification: () -> Unit,
+) {
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    var goalInput by remember(uiState.dailyGoalMl) {
+        mutableStateOf(uiState.dailyGoalMl.toString())
+    }
+    var pickingStartTime by remember { mutableStateOf(false) }
+    var pickingEndTime by remember { mutableStateOf(false) }
+
+    val parsedGoal = goalInput.trim().toIntOrNull()
+    val goalIsValid = parsedGoal != null && parsedGoal in 500..15000
+
+    val intervalOptions = remember {
+        if (BuildConfig.DEBUG) listOf(1, 30, 45, 60, 90) else listOf(30, 45, 60, 90)
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.settings_title)) },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("back_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.nav_back),
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(
+                modifier = Modifier.widthIn(max = 600.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                // Daily Goal Card
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = "Daily Water Goal",
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Text(
+                            text = "Default is 5,000 ml (5 litres). Pick a preset or enter a custom goal.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf(3000, 4000, 5000, 6000).forEach { preset ->
+                                FilterChip(
+                                    selected = uiState.dailyGoalMl == preset,
+                                    onClick = {
+                                        goalInput = preset.toString()
+                                        onUpdateGoal(preset)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Goal set to ${formatMl(preset)}")
+                                        }
+                                    },
+                                    label = { Text("${preset / 1000} L") },
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = goalInput,
+                                onValueChange = { value ->
+                                    if (value.all { it.isDigit() } && value.length <= 5) {
+                                        goalInput = value
+                                    }
+                                },
+                                label = { Text("Goal (ml)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                isError = !goalIsValid && goalInput.isNotEmpty(),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("goal_input"),
+                            )
+                            Button(
+                                onClick = {
+                                    parsedGoal?.let {
+                                        onUpdateGoal(it)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Goal saved: ${formatMl(it)}")
+                                        }
+                                    }
+                                },
+                                enabled = goalIsValid,
+                                modifier = Modifier
+                                    .height(52.dp)
+                                    .testTag("save_goal_button"),
+                            ) {
+                                Text("Save")
+                            }
+                        }
+                    }
+                }
+
+                // Reminders Card
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Water Reminders",
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                                Text(
+                                    text = "Repeats automatically after reboots",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = uiState.settings.remindersEnabled,
+                                onCheckedChange = onToggleReminders,
+                                modifier = Modifier.testTag("reminders_switch"),
+                            )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+
+                        Text(
+                            text = "Reminder Interval",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            intervalOptions.forEach { mins ->
+                                val label = if (mins == 1) "1 min (Test)" else "$mins min"
+                                FilterChip(
+                                    selected = uiState.settings.intervalMinutes == mins,
+                                    enabled = uiState.settings.remindersEnabled,
+                                    onClick = {
+                                        onUpdateInterval(mins)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Reminder interval: $label")
+                                        }
+                                    },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "Active Hours",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { pickingStartTime = true },
+                                enabled = uiState.settings.remindersEnabled,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(56.dp)
+                                    .testTag("start_time_button"),
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = "Start",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = formatTime12Hour(
+                                            uiState.settings.startHour,
+                                            uiState.settings.startMinute,
+                                        ),
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = { pickingEndTime = true },
+                                enabled = uiState.settings.remindersEnabled,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(56.dp)
+                                    .testTag("end_time_button"),
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = "End",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = formatTime12Hour(
+                                            uiState.settings.endHour,
+                                            uiState.settings.endMinute,
+                                        ),
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Reliability & Testing Card
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = "Reliability & Testing",
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+
+                        ReliabilityRow(
+                            title = "Notification Permission",
+                            status = if (uiState.hasNotificationPermission) "Allowed" else "Needed",
+                            isReady = uiState.hasNotificationPermission,
+                            actionLabel = "Allow",
+                            onAction = onRequestNotificationPermission,
+                        )
+
+                        ReliabilityRow(
+                            title = "Exact Alarm Permission",
+                            status = if (uiState.canScheduleExactAlarms) "Allowed" else "Inexact fallback",
+                            isReady = uiState.canScheduleExactAlarms,
+                            actionLabel = "Enable",
+                            onAction = { openExactAlarmSettings(context) },
+                        )
+
+                        ReliabilityRow(
+                            title = "Battery Optimization",
+                            status = if (uiState.isIgnoringBatteryOptimizations) {
+                                "Unrestricted"
+                            } else {
+                                "Optimized (may delay)"
+                            },
+                            isReady = uiState.isIgnoringBatteryOptimizations,
+                            actionLabel = "Settings",
+                            alwaysShowAction = true,
+                            onAction = { openBatteryOptimizationSettings(context) },
+                        )
+
+                        Text(
+                            text = "Tip for Xiaomi, Realme, Vivo, and Oppo: set battery mode to " +
+                                "\"No restrictions\" and enable Autostart if reminders stop.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        FilledTonalButton(
+                            onClick = {
+                                if (!uiState.hasNotificationPermission) {
+                                    onRequestNotificationPermission()
+                                } else {
+                                    onSendTestNotification()
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Test reminder notification sent!")
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("test_notification_button"),
+                            shape = RoundedCornerShape(16.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.NotificationsActive,
+                                contentDescription = null,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Send Test Reminder Now")
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+
+    if (pickingStartTime) {
+        TimePickerDialogWrapper(
+            title = "Start reminders at",
+            initialHour = uiState.settings.startHour,
+            initialMinute = uiState.settings.startMinute,
+            onDismiss = { pickingStartTime = false },
+            onConfirm = { hour, minute ->
+                pickingStartTime = false
+                onUpdateStartTime(hour, minute)
+            },
+        )
+    }
+
+    if (pickingEndTime) {
+        TimePickerDialogWrapper(
+            title = "Stop reminders at",
+            initialHour = uiState.settings.endHour,
+            initialMinute = uiState.settings.endMinute,
+            onDismiss = { pickingEndTime = false },
+            onConfirm = { hour, minute ->
+                pickingEndTime = false
+                onUpdateEndTime(hour, minute)
+            },
+        )
+    }
+}
+
+@Composable
+private fun ReliabilityRow(
+    title: String,
+    status: String,
+    isReady: Boolean,
+    actionLabel: String,
+    alwaysShowAction: Boolean = false,
+    onAction: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                text = status,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isReady) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+            )
+        }
+        if (!isReady || alwaysShowAction) {
+            TextButton(onClick = onAction) {
+                Text(actionLabel)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimePickerDialogWrapper(
+    title: String,
+    initialHour: Int,
+    initialMinute: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int, Int) -> Unit,
+) {
+    val state = rememberTimePickerState(
+        initialHour = initialHour,
+        initialMinute = initialMinute,
+        is24Hour = false,
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { TimePicker(state = state) },
+        confirmButton = {
+            Button(onClick = { onConfirm(state.hour, state.minute) }) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}

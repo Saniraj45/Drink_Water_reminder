@@ -1,0 +1,167 @@
+package com.example.reminder
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import com.example.data.WaterSettings
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+object ReminderScheduler {
+
+    private const val REMINDER_REQUEST_CODE = 3001
+    private const val MIDNIGHT_REQUEST_CODE = 3002
+
+    fun canScheduleExactAlarms(context: Context): Boolean {
+        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            alarmManager.canScheduleExactAlarms()
+        } else {
+            true
+        }
+    }
+
+    fun scheduleNextReminder(
+        context: Context,
+        settings: WaterSettings,
+        now: ZonedDateTime = ZonedDateTime.now(),
+    ) {
+        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
+        val pendingIntent = reminderPendingIntent(context)
+
+        val triggerAtMillis = computeNextReminderTriggerMillis(now, settings)
+        if (triggerAtMillis == null) {
+            alarmManager.cancel(pendingIntent)
+            return
+        }
+
+        scheduleAlarm(alarmManager, triggerAtMillis, pendingIntent)
+    }
+
+    fun cancelReminders(context: Context) {
+        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
+        alarmManager.cancel(reminderPendingIntent(context))
+    }
+
+    fun scheduleMidnightReset(
+        context: Context,
+        today: LocalDate = LocalDate.now(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ) {
+        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
+        val nextMidnight = today.plusDays(1).atTime(0, 0, 5).atZone(zoneId).toInstant().toEpochMilli()
+        scheduleAlarm(alarmManager, nextMidnight, midnightPendingIntent(context))
+    }
+
+    private fun scheduleAlarm(
+        alarmManager: AlarmManager,
+        triggerAtMillis: Long,
+        pendingIntent: PendingIntent,
+    ) {
+        val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            alarmManager.canScheduleExactAlarms()
+        } else {
+            true
+        }
+
+        if (canExact) {
+            try {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMillis,
+                    pendingIntent,
+                )
+                return
+            } catch (_: SecurityException) {
+                // Fall back to inexact alarm if exact permission was revoked
+            }
+        }
+
+        alarmManager.setAndAllowWhileIdle(
+            AlarmManager.RTC_WAKEUP,
+            triggerAtMillis,
+            pendingIntent,
+        )
+    }
+
+    fun computeNextReminderTriggerMillis(
+        now: ZonedDateTime,
+        settings: WaterSettings,
+    ): Long? {
+        if (!settings.remindersEnabled) return null
+
+        val intervalMins = settings.intervalMinutes.coerceAtLeast(1).toLong()
+        val startTime = LocalTime.of(settings.startHour, settings.startMinute)
+        val endTime = LocalTime.of(settings.endHour, settings.endMinute)
+        val todayStart = now.toLocalDate().atTime(startTime).atZone(now.zone)
+        val todayEnd = now.toLocalDate().atTime(endTime).atZone(now.zone)
+        val candidate = now.plusMinutes(intervalMins)
+
+        val triggerTime = if (!startTime.isAfter(endTime)) {
+            when {
+                now.isBefore(todayStart) -> todayStart
+                !candidate.isAfter(todayEnd) -> candidate
+                else -> todayStart.plusDays(1)
+            }
+        } else {
+            // Overnight window fallback if user sets endTime earlier than startTime
+            val currentTime = now.toLocalTime()
+            val insideOvernightWindow = !currentTime.isBefore(startTime) || !currentTime.isAfter(endTime)
+            if (insideOvernightWindow) {
+                candidate
+            } else {
+                todayStart
+            }
+        }
+
+        return triggerTime.toInstant().toEpochMilli()
+    }
+
+    fun isWithinReminderWindow(
+        now: ZonedDateTime,
+        settings: WaterSettings,
+        toleranceMinutes: Long = 2L,
+    ): Boolean {
+        val startTime = LocalTime.of(settings.startHour, settings.startMinute)
+            .minusMinutes(toleranceMinutes)
+        val endTime = LocalTime.of(settings.endHour, settings.endMinute)
+            .plusMinutes(toleranceMinutes)
+        val startMins = settings.startTotalMinutes - toleranceMinutes.toInt()
+        val endMins = settings.endTotalMinutes + toleranceMinutes.toInt()
+        val nowMins = now.hour * 60 + now.minute
+
+        return if (settings.startTotalMinutes <= settings.endTotalMinutes) {
+            nowMins in startMins..endMins
+        } else {
+            !now.toLocalTime().isBefore(startTime) || !now.toLocalTime().isAfter(endTime)
+        }
+    }
+
+    private fun reminderPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context, WaterAlarmReceiver::class.java).apply {
+            action = WaterAlarmReceiver.ACTION_REMINDER
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            REMINDER_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun midnightPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context, WaterAlarmReceiver::class.java).apply {
+            action = WaterAlarmReceiver.ACTION_MIDNIGHT_RESET
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            MIDNIGHT_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+}
