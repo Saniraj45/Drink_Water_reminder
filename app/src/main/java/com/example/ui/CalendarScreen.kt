@@ -56,6 +56,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.CalendarStatsCalculator
 import com.example.data.MonthSummary
@@ -131,11 +132,13 @@ fun CalendarScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Hydration Calendar",
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "Track daily, monthly & yearly progress",
@@ -144,14 +147,18 @@ fun CalendarScreen(
                     )
                 }
 
+                Spacer(modifier = Modifier.width(12.dp))
+
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = if (streak > 0) SuccessMint else MaterialTheme.colorScheme.primaryContainer,
                 ) {
                     Text(
-                        text = if (streak > 0) "\uD83D\uDD25 $streak day streak" else "Streak: 0d",
+                        text = if (streak > 0) "\uD83D\uDD25 $streak day streak" else "0 day streak",
                         style = MaterialTheme.typography.labelLarge,
                         color = if (streak > 0) SuccessTeal else MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
@@ -269,6 +276,10 @@ private fun DailyCalendarCard(
                 Text(
                     text = "$monthName ${visibleMonth.year}",
                     style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onNextMonth) {
                     Icon(
@@ -346,6 +357,8 @@ private fun DailyCalendarCard(
                                             fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
                                         ),
                                         color = textColor,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                     if (goalMet) {
                                         Box(
@@ -431,10 +444,12 @@ private fun SelectedDayCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (date == LocalDate.now()) "Today • $dateTitle" else dateTitle,
                         style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "${formatVolume(totalMl, unit)} / ${formatVolume(goalMl, unit)}",
@@ -444,6 +459,7 @@ private fun SelectedDayCard(
                 }
 
                 if (reached) {
+                    Spacer(modifier = Modifier.width(8.dp))
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = SuccessMint,
@@ -452,6 +468,8 @@ private fun SelectedDayCard(
                             text = "✅ Goal Met",
                             style = MaterialTheme.typography.labelLarge,
                             color = SuccessTeal,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         )
                     }
@@ -480,7 +498,11 @@ private fun SelectedDayCard(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Log +$quickAddAmount ml for this day")
+                    Text(
+                        text = "Log +$quickAddAmount ml for this day",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
 
@@ -562,10 +584,15 @@ private fun MonthlyCalendarView(
                         contentDescription = "Previous year",
                     )
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Text(
                         text = "$year Monthly Breakdown",
                         style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "${formatLitersShort(yearTotalMl)} total • $yearDaysMet goal days",
@@ -606,10 +633,16 @@ private fun MonthlyCalendarView(
                         Text(
                             text = monthName,
                             style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "${formatLitersShort(summary.totalMl)} • ${summary.daysGoalMet}/${summary.totalDaysInMonth} ✅",
                             style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
                             color = if (summary.daysGoalMet > 0) {
                                 MaterialTheme.colorScheme.primary
                             } else {

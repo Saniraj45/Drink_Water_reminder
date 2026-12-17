@@ -1,29 +1,60 @@
 package com.example.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.example.data.VolumeUnit
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+@SuppressLint("BatteryLife")
 fun openBatteryOptimizationSettings(context: Context) {
-    val batteryIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-    val fallbackIntent = Intent(
+    val powerManager = context.getSystemService(PowerManager::class.java)
+    val isAlreadyIgnored = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
+
+    if (!isAlreadyIgnored) {
+        val directRequestIntent = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:${context.packageName}"),
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val launchedDirect = runCatching {
+            context.startActivity(directRequestIntent)
+            true
+        }.getOrDefault(false)
+        if (launchedDirect) return
+    }
+
+    if (openAppInfoSettings(context)) return
+
+    val batteryListIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(batteryListIntent) }
+}
+
+fun openAppInfoSettings(context: Context): Boolean {
+    val appDetailsIntent = Intent(
         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
         Uri.fromParts("package", context.packageName, null),
-    )
-    runCatching {
-        context.startActivity(batteryIntent)
-    }.onFailure {
-        runCatching { context.startActivity(fallbackIntent) }
+    ).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+    return runCatching {
+        context.startActivity(appDetailsIntent)
+        true
+    }.getOrDefault(false)
 }
 
 fun openExactAlarmSettings(context: Context) {
@@ -31,15 +62,13 @@ fun openExactAlarmSettings(context: Context) {
         val exactIntent = Intent(
             Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
             Uri.fromParts("package", context.packageName, null),
-        )
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         runCatching {
             context.startActivity(exactIntent)
         }.onFailure {
-            val appDetails = Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", context.packageName, null),
-            )
-            runCatching { context.startActivity(appDetails) }
+            openAppInfoSettings(context)
         }
     }
 }
@@ -63,6 +92,20 @@ fun shareRingtoneWavFile(context: Context, file: File) {
 fun formatTime12Hour(hour: Int, minute: Int): String {
     val formatter = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
     return LocalTime.of(hour.coerceIn(0, 23), minute.coerceIn(0, 59)).format(formatter)
+}
+
+fun formatEpochTime12Hour(epochMillis: Long): String {
+    if (epochMillis <= 0L) return ""
+    val localDateTime = Instant.ofEpochMilli(epochMillis)
+        .atZone(ZoneId.systemDefault())
+        .toLocalDateTime()
+    val formatter = DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault())
+    val timeStr = localDateTime.toLocalTime().format(formatter)
+    return if (localDateTime.toLocalDate() == LocalDate.now()) {
+        "Today at $timeStr"
+    } else {
+        "Tomorrow at $timeStr"
+    }
 }
 
 fun formatHistoryDate(date: LocalDate, today: LocalDate = LocalDate.now()): String {

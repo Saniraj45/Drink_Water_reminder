@@ -17,11 +17,13 @@ class ReminderActionReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         val appContext = context.applicationContext
 
+        val amountMl = intent.getIntExtra(EXTRA_AMOUNT_ML, 250).coerceIn(50, 2000)
+
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 RingtonePlayer.stop()
                 val repository = WaterRepository(appContext)
-                repository.logWater(250)
+                repository.logWater(amountMl)
                 NotificationHelper.cancelReminder(appContext)
             } finally {
                 pendingResult.finish()
@@ -31,5 +33,6 @@ class ReminderActionReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_DRANK_250 = "com.example.hydrodrop.ACTION_DRANK_250"
+        const val EXTRA_AMOUNT_ML = "extra_amount_ml"
     }
 }

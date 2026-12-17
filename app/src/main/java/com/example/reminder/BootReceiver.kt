@@ -31,7 +31,8 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 val repository = WaterRepository(appContext)
                 val settings = repository.getSettings()
-                ReminderScheduler.scheduleNextReminder(appContext, settings)
+                val nextAt = ReminderScheduler.scheduleNextReminder(appContext, settings)
+                repository.updateNextReminderAtMillis(nextAt ?: 0L)
                 ReminderScheduler.scheduleMidnightReset(appContext)
                 WaterWidget.refreshAll(appContext)
             } finally {

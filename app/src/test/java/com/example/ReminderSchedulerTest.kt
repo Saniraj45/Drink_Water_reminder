@@ -154,7 +154,14 @@ class ReminderSchedulerTest {
         assertEquals(RingtoneMode.NOTIFICATION_ONLY, RingtoneMode.fromStored("NOTIFICATION_ONLY"))
         assertEquals(RingtoneMode.NOTIFICATION_ONLY, RingtoneMode.fromStored("SYSTEM_DEFAULT"))
         assertEquals(RingtoneMode.SILENT_NOTIFICATION, RingtoneMode.fromStored("SILENT_NOTIFICATION"))
-        assertEquals(RingtoneMode.VOICE_AND_CHIME, RingtoneMode.fromStored(null))
+        assertEquals(RingtoneMode.NOTIFICATION_ONLY, RingtoneMode.fromStored(null))
+    }
+
+    @Test
+    fun `reminder window allows slight inexact alarm delivery delay near end hour`() {
+        val delayed = ZonedDateTime.of(2026, 12, 17, 22, 8, 0, 0, zone)
+        val settings = WaterSettings(startHour = 7, endHour = 22)
+        assertTrue(ReminderScheduler.isWithinReminderWindow(delayed, settings))
     }
 
     @Test

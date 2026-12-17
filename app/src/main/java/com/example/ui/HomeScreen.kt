@@ -74,7 +74,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.DaySummary
 import com.example.data.VolumeUnit
@@ -142,6 +144,14 @@ fun HomeScreen(
                         actionLabel = "Allow",
                         onAction = onRequestNotificationPermission,
                     )
+                } else if (!uiState.isIgnoringBatteryOptimizations && uiState.settings.remindersEnabled) {
+                    PermissionBanner(
+                        icon = Icons.Outlined.BatteryAlert,
+                        title = "Battery optimization is active",
+                        description = "Allow unrestricted background use so reminders always fire on time.",
+                        actionLabel = "Fix",
+                        onAction = { openBatteryOptimizationSettings(context) },
+                    )
                 } else if (!uiState.canScheduleExactAlarms && uiState.settings.remindersEnabled) {
                     PermissionBanner(
                         icon = Icons.Outlined.Schedule,
@@ -159,6 +169,11 @@ fun HomeScreen(
                     percentage = uiState.percentage,
                     progressFraction = uiState.progressFraction,
                     unit = unit,
+                    nextReminderAtMillis = if (uiState.settings.remindersEnabled) {
+                        uiState.settings.nextReminderAtMillis
+                    } else {
+                        0L
+                    },
                 )
 
                 QuickAddRow(
@@ -260,11 +275,10 @@ fun HomeScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        onDismissBatteryPrompt()
                         openBatteryOptimizationSettings(context)
                     },
                 ) {
-                    Text("Open Settings")
+                    Text("Allow Now")
                 }
             },
             dismissButton = {
@@ -397,6 +411,7 @@ private fun ProgressRingCard(
     percentage: Int,
     progressFraction: Float,
     unit: VolumeUnit,
+    nextReminderAtMillis: Long,
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = progressFraction,
@@ -523,6 +538,27 @@ private fun ProgressRingCard(
                     )
                 }
             }
+
+            if (nextReminderAtMillis > 0L) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Schedule,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "Next reminder: ${formatEpochTime12Hour(nextReminderAtMillis)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }
@@ -537,16 +573,16 @@ private fun QuickAddRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Button(
             onClick = onAddPrimary,
             modifier = Modifier
                 .weight(1f)
-                .height(64.dp)
+                .height(68.dp)
                 .testTag("quick_add_250"),
             shape = RoundedCornerShape(18.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -557,18 +593,23 @@ private fun QuickAddRow(
                     Icon(
                         imageVector = Icons.Outlined.LocalDrink,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = "+$primaryCupMl ml",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Text(
                     text = "Glass",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -577,27 +618,32 @@ private fun QuickAddRow(
             onClick = onAddSecondary,
             modifier = Modifier
                 .weight(1f)
-                .height(64.dp)
+                .height(68.dp)
                 .testTag("quick_add_500"),
             shape = RoundedCornerShape(18.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Outlined.WaterDrop,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
                         text = "+$secondaryCupMl ml",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Text(
                     text = "Bottle",
                     style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -605,11 +651,11 @@ private fun QuickAddRow(
         OutlinedButton(
             onClick = onOpenCustom,
             modifier = Modifier
-                .weight(0.9f)
-                .height(64.dp)
+                .weight(1f)
+                .height(68.dp)
                 .testTag("quick_add_custom"),
             shape = RoundedCornerShape(18.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -620,7 +666,9 @@ private fun QuickAddRow(
                 )
                 Text(
                     text = "Custom",
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -731,7 +779,9 @@ private fun HistoryDayRow(day: DaySummary, unit: VolumeUnit) {
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.End,
-            modifier = Modifier.width(74.dp),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.widthIn(min = 74.dp),
         )
 
         Spacer(modifier = Modifier.width(6.dp))
@@ -767,18 +817,31 @@ private fun CustomAmountDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add custom amount") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    presets.forEach { preset ->
-                        FilterChip(
-                            selected = parsedAmount == preset,
-                            onClick = { inputText = preset.toString() },
-                            label = { Text("$preset") },
-                            modifier = Modifier.weight(1f),
-                        )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                presets.chunked(2).forEach { rowPresets ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        rowPresets.forEach { preset ->
+                            FilterChip(
+                                selected = parsedAmount == preset,
+                                onClick = { inputText = preset.toString() },
+                                label = {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "$preset ml",
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
                 OutlinedTextField(

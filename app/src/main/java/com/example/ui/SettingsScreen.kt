@@ -395,8 +395,15 @@ fun SettingsScreen(
                                     text = "Water Reminders",
                                     style = MaterialTheme.typography.titleLarge,
                                 )
+                                val nextLabel = if (uiState.settings.remindersEnabled &&
+                                    uiState.settings.nextReminderAtMillis > 0L
+                                ) {
+                                    "Next: ${formatEpochTime12Hour(uiState.settings.nextReminderAtMillis)}"
+                                } else {
+                                    "Repeats automatically after reboots"
+                                }
                                 Text(
-                                    text = "Repeats automatically after reboots",
+                                    text = nextLabel,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -670,20 +677,31 @@ fun SettingsScreen(
                             status = if (uiState.isIgnoringBatteryOptimizations) {
                                 "Unrestricted"
                             } else {
-                                "Optimized (may delay)"
+                                "Optimized (tap Allow to fix)"
                             },
                             isReady = uiState.isIgnoringBatteryOptimizations,
-                            actionLabel = "Settings",
+                            actionLabel = if (uiState.isIgnoringBatteryOptimizations) "App Info" else "Allow",
                             alwaysShowAction = true,
                             onAction = { openBatteryOptimizationSettings(context) },
                         )
 
                         Text(
-                            text = "Tip for Xiaomi, Realme, Vivo, and Oppo: set battery mode to " +
-                                "\"No restrictions\" and enable Autostart if reminders stop.",
+                            text = "Tip for Xiaomi, Realme, Vivo, and Oppo: open App Info below, set Battery " +
+                                "to \"Unrestricted\" / \"No restrictions\", and enable Autostart.",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+
+                        OutlinedButton(
+                            onClick = { openAppInfoSettings(context) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("app_info_settings_button"),
+                            shape = RoundedCornerShape(16.dp),
+                        ) {
+                            Text("Open App Info (Battery & Autostart)")
+                        }
 
                         FilledTonalButton(
                             onClick = {

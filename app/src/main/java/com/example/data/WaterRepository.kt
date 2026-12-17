@@ -134,4 +134,8 @@ class WaterRepository(
     suspend fun updatePauseWhenGoalReached(pause: Boolean) {
         settingsStore.setPauseWhenGoalReached(pause)
     }
+
+    suspend fun updateNextReminderAtMillis(triggerAtMillis: Long) {
+        settingsStore.setNextReminderAtMillis(triggerAtMillis)
+    }
 }

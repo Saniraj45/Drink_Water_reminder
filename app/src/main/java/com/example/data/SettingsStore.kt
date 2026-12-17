@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -21,7 +22,7 @@ enum class RingtoneMode(val label: String) {
     companion object {
         fun fromStored(value: String?): RingtoneMode = when (value) {
             "SYSTEM_DEFAULT" -> NOTIFICATION_ONLY
-            else -> entries.firstOrNull { it.name == value } ?: VOICE_AND_CHIME
+            else -> entries.firstOrNull { it.name == value } ?: NOTIFICATION_ONLY
         }
     }
 }
@@ -56,7 +57,7 @@ data class WaterSettings(
     val endMinute: Int = DEFAULT_END_MINUTE,
     val remindersEnabled: Boolean = true,
     val batteryPromptDismissed: Boolean = false,
-    val ringtoneMode: RingtoneMode = RingtoneMode.VOICE_AND_CHIME,
+    val ringtoneMode: RingtoneMode = RingtoneMode.NOTIFICATION_ONLY,
     val quickAddPrimaryMl: Int = DEFAULT_CUP_1_ML,
     val quickAddSecondaryMl: Int = DEFAULT_CUP_2_ML,
     val volumeUnit: VolumeUnit = VolumeUnit.MILLILITERS,
@@ -65,6 +66,7 @@ data class WaterSettings(
     val customReminderMessage: String = DEFAULT_REMINDER_MESSAGE,
     val lastCelebratedDate: String = "",
     val pauseWhenGoalReached: Boolean = false,
+    val nextReminderAtMillis: Long = 0L,
 ) {
     val startTotalMinutes: Int
         get() = startHour * 60 + startMinute
@@ -106,6 +108,7 @@ class SettingsStore(private val context: Context) {
         val CUSTOM_REMINDER_MESSAGE = stringPreferencesKey("custom_reminder_message")
         val LAST_CELEBRATED_DATE = stringPreferencesKey("last_celebrated_date")
         val PAUSE_WHEN_GOAL_REACHED = booleanPreferencesKey("pause_when_goal_reached")
+        val NEXT_REMINDER_AT_MILLIS = longPreferencesKey("next_reminder_at_millis")
     }
 
     val settingsFlow: Flow<WaterSettings> = context.dataStore.data.map { prefs ->
@@ -129,6 +132,7 @@ class SettingsStore(private val context: Context) {
                 ?: WaterSettings.DEFAULT_REMINDER_MESSAGE,
             lastCelebratedDate = prefs[Keys.LAST_CELEBRATED_DATE] ?: "",
             pauseWhenGoalReached = prefs[Keys.PAUSE_WHEN_GOAL_REACHED] ?: false,
+            nextReminderAtMillis = prefs[Keys.NEXT_REMINDER_AT_MILLIS] ?: 0L,
         )
     }
 
@@ -200,5 +204,9 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setPauseWhenGoalReached(pause: Boolean) {
         context.dataStore.edit { it[Keys.PAUSE_WHEN_GOAL_REACHED] = pause }
+    }
+
+    suspend fun setNextReminderAtMillis(triggerAtMillis: Long) {
+        context.dataStore.edit { it[Keys.NEXT_REMINDER_AT_MILLIS] = triggerAtMillis }
     }
 }

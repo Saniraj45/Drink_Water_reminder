@@ -3,6 +3,8 @@ package com.example.reminder
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
+import com.example.data.RingtoneMode
 import com.example.data.WaterRepository
 import com.example.widget.WaterWidget
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +20,17 @@ class WaterAlarmReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         val action = intent?.action
 
+        val powerManager = appContext.getSystemService(PowerManager::class.java)
+        val wakeLock = runCatching {
+            powerManager?.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "HydroDrop:ReminderWakeLock",
+            )?.apply {
+                setReferenceCounted(false)
+                acquire(9_000L)
+            }
+        }.getOrNull()
+
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val repository = WaterRepository(appContext)
@@ -25,7 +38,9 @@ class WaterAlarmReceiver : BroadcastReceiver() {
                     ACTION_REMINDER -> {
                         val settings = repository.getSettings()
                         val now = ZonedDateTime.now()
-                        ReminderScheduler.scheduleNextReminder(appContext, settings, now)
+                        val nextAt = ReminderScheduler.scheduleNextReminder(appContext, settings, now)
+                        repository.updateNextReminderAtMillis(nextAt ?: 0L)
+
                         val todayMl = repository.getTodayTotal(now.toLocalDate())
                         if (ReminderScheduler.shouldFireReminder(now, settings, todayMl)) {
                             NotificationHelper.showWaterReminder(
@@ -35,8 +50,13 @@ class WaterAlarmReceiver : BroadcastReceiver() {
                                 ringtoneMode = settings.ringtoneMode,
                                 customMessage = settings.customReminderMessage,
                                 vibrate = settings.vibrateOnReminder,
+                                quickAddPrimaryMl = settings.quickAddPrimaryMl,
                             )
-                            RingtonePlayer.playForReminder(appContext, settings.ringtoneMode)
+                            if (settings.ringtoneMode == RingtoneMode.VOICE_AND_CHIME ||
+                                settings.ringtoneMode == RingtoneMode.CHIME_ONLY
+                            ) {
+                                RingtonePlayer.playForReminder(appContext, settings.ringtoneMode)
+                            }
                         }
                     }
 
@@ -47,6 +67,9 @@ class WaterAlarmReceiver : BroadcastReceiver() {
                     }
                 }
             } finally {
+                runCatching {
+                    if (wakeLock?.isHeld == true) wakeLock.release()
+                }
                 pendingResult.finish()
             }
         }

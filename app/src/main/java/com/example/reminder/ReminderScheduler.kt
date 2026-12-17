@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.PowerManager
 import com.example.data.WaterSettings
 import java.time.LocalDate
 import java.time.LocalTime
@@ -19,27 +20,66 @@ object ReminderScheduler {
     fun canScheduleExactAlarms(context: Context): Boolean {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            alarmManager.canScheduleExactAlarms()
+            alarmManager.canScheduleExactAlarms() || isIgnoringBatteryOptimizations(context)
         } else {
             true
         }
     }
 
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+        val powerManager = context.getSystemService(PowerManager::class.java) ?: return true
+        return powerManager.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    /**
+     * Schedules the next reminder and returns the scheduled trigger timestamp in epoch millis
+     * (or null if reminders are disabled).
+     */
     fun scheduleNextReminder(
         context: Context,
         settings: WaterSettings,
         now: ZonedDateTime = ZonedDateTime.now(),
-    ) {
-        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
+    ): Long? {
+        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return null
         val pendingIntent = reminderPendingIntent(context)
 
         val triggerAtMillis = computeNextReminderTriggerMillis(now, settings)
         if (triggerAtMillis == null) {
             alarmManager.cancel(pendingIntent)
-            return
+            return null
         }
 
-        scheduleAlarm(alarmManager, triggerAtMillis, pendingIntent)
+        scheduleAlarm(context, alarmManager, triggerAtMillis, pendingIntent)
+        return triggerAtMillis
+    }
+
+    /**
+     * Preserves an already-pending future reminder so opening/resuming the app does not
+     * continuously reset the countdown timer. Re-arms the alarm if needed.
+     */
+    fun ensureReminderScheduled(
+        context: Context,
+        settings: WaterSettings,
+        now: ZonedDateTime = ZonedDateTime.now(),
+    ): Long? {
+        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return null
+        val pendingIntent = reminderPendingIntent(context)
+
+        if (!settings.remindersEnabled) {
+            alarmManager.cancel(pendingIntent)
+            return null
+        }
+
+        val nowMillis = now.toInstant().toEpochMilli()
+        val storedTrigger = settings.nextReminderAtMillis
+        val maxReasonableDelayMs = settings.intervalMinutes.coerceAtLeast(1) * 60_000L + 24 * 60 * 60_000L
+        if (storedTrigger > nowMillis + 5_000L && storedTrigger - nowMillis <= maxReasonableDelayMs) {
+            // Ensure the PendingIntent is still armed with AlarmManager for storedTrigger
+            scheduleAlarm(context, alarmManager, storedTrigger, pendingIntent)
+            return storedTrigger
+        }
+
+        return scheduleNextReminder(context, settings, now)
     }
 
     fun cancelReminders(context: Context) {
@@ -54,19 +94,16 @@ object ReminderScheduler {
     ) {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
         val nextMidnight = today.plusDays(1).atTime(0, 0, 5).atZone(zoneId).toInstant().toEpochMilli()
-        scheduleAlarm(alarmManager, nextMidnight, midnightPendingIntent(context))
+        scheduleAlarm(context, alarmManager, nextMidnight, midnightPendingIntent(context))
     }
 
     private fun scheduleAlarm(
+        context: Context,
         alarmManager: AlarmManager,
         triggerAtMillis: Long,
         pendingIntent: PendingIntent,
     ) {
-        val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            alarmManager.canScheduleExactAlarms()
-        } else {
-            true
-        }
+        val canExact = canScheduleExactAlarms(context)
 
         if (canExact) {
             try {
@@ -124,20 +161,17 @@ object ReminderScheduler {
     fun isWithinReminderWindow(
         now: ZonedDateTime,
         settings: WaterSettings,
-        toleranceMinutes: Long = 2L,
+        toleranceMinutes: Long = 15L,
     ): Boolean {
-        val startTime = LocalTime.of(settings.startHour, settings.startMinute)
-            .minusMinutes(toleranceMinutes)
-        val endTime = LocalTime.of(settings.endHour, settings.endMinute)
-            .plusMinutes(toleranceMinutes)
-        val startMins = settings.startTotalMinutes - toleranceMinutes.toInt()
-        val endMins = settings.endTotalMinutes + toleranceMinutes.toInt()
+        val tol = toleranceMinutes.toInt()
+        val startMins = settings.startTotalMinutes - tol
+        val endMins = settings.endTotalMinutes + tol
         val nowMins = now.hour * 60 + now.minute
 
         return if (settings.startTotalMinutes <= settings.endTotalMinutes) {
             nowMins in startMins..endMins
         } else {
-            !now.toLocalTime().isBefore(startTime) || !now.toLocalTime().isAfter(endTime)
+            nowMins >= startMins || nowMins <= endMins
         }
     }
 

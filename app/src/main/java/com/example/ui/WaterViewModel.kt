@@ -119,7 +119,10 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             val settings = repository.getSettings()
-            ReminderScheduler.scheduleNextReminder(appContext, settings)
+            val scheduledAt = ReminderScheduler.ensureReminderScheduled(appContext, settings) ?: 0L
+            if (scheduledAt != settings.nextReminderAtMillis) {
+                repository.updateNextReminderAtMillis(scheduledAt)
+            }
             ReminderScheduler.scheduleMidnightReset(appContext)
             RingtonePlayer.ensureRingtoneAssets(
                 context = appContext,
@@ -134,7 +137,10 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         systemStatusTrigger.value += 1
         viewModelScope.launch {
             val settings = repository.getSettings()
-            ReminderScheduler.scheduleNextReminder(appContext, settings)
+            val scheduledAt = ReminderScheduler.ensureReminderScheduled(appContext, settings) ?: 0L
+            if (scheduledAt != settings.nextReminderAtMillis) {
+                repository.updateNextReminderAtMillis(scheduledAt)
+            }
             ReminderScheduler.scheduleMidnightReset(appContext)
         }
     }
@@ -194,7 +200,8 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.updateIntervalMinutes(minutes)
             val updated = repository.getSettings()
-            ReminderScheduler.scheduleNextReminder(appContext, updated)
+            val scheduledAt = ReminderScheduler.scheduleNextReminder(appContext, updated) ?: 0L
+            repository.updateNextReminderAtMillis(scheduledAt)
         }
     }
 
@@ -202,7 +209,8 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.updateStartTime(hour, minute)
             val updated = repository.getSettings()
-            ReminderScheduler.scheduleNextReminder(appContext, updated)
+            val scheduledAt = ReminderScheduler.scheduleNextReminder(appContext, updated) ?: 0L
+            repository.updateNextReminderAtMillis(scheduledAt)
         }
     }
 
@@ -210,7 +218,8 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.updateEndTime(hour, minute)
             val updated = repository.getSettings()
-            ReminderScheduler.scheduleNextReminder(appContext, updated)
+            val scheduledAt = ReminderScheduler.scheduleNextReminder(appContext, updated) ?: 0L
+            repository.updateNextReminderAtMillis(scheduledAt)
         }
     }
 
@@ -219,9 +228,11 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
             repository.updateRemindersEnabled(enabled)
             val updated = repository.getSettings()
             if (enabled) {
-                ReminderScheduler.scheduleNextReminder(appContext, updated)
+                val scheduledAt = ReminderScheduler.scheduleNextReminder(appContext, updated) ?: 0L
+                repository.updateNextReminderAtMillis(scheduledAt)
             } else {
                 ReminderScheduler.cancelReminders(appContext)
+                repository.updateNextReminderAtMillis(0L)
             }
         }
     }
@@ -339,6 +350,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
             ringtoneMode = state.settings.ringtoneMode,
             customMessage = state.settings.customReminderMessage,
             vibrate = state.settings.vibrateOnReminder,
+            quickAddPrimaryMl = state.settings.quickAddPrimaryMl,
         )
         if (state.settings.ringtoneMode == RingtoneMode.VOICE_AND_CHIME ||
             state.settings.ringtoneMode == RingtoneMode.CHIME_ONLY
@@ -350,8 +362,7 @@ class WaterViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun checkIgnoringBatteryOptimizations(): Boolean {
-        val powerManager = appContext.getSystemService(PowerManager::class.java) ?: return true
-        return powerManager.isIgnoringBatteryOptimizations(appContext.packageName)
+        return ReminderScheduler.isIgnoringBatteryOptimizations(appContext)
     }
 
     override fun onCleared() {
